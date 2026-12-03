@@ -1,0 +1,167 @@
+// WB Express scenario steps (ABP-1814/1817/1820/1823/1824). Built on the existing flows:
+//   account creation  -> accountCreationHelper.createAccountAndQualify (naics + qualify hook)
+//   product lines     -> same BOP checkbox handling as Create_BOP.test.js
+//   risk details      -> wbxRiskDetails (same element ids/techniques as bopCoverageHelper)
+// Every screen is captured (wbxSnapshot) into ev.<scenario>.<screen> so the case checks (wbxChecks) can judge it.
+const { createAccountAndQualify } = require('../../accountCreationHelper');
+const { answerAll, readQuestions } = require('./wbxQuestions');
+const { snapshot } = require('./wbxSnapshot');
+const { fillRiskDetails } = require('./wbxRiskDetails');
+
+function tools(page, dir, ev, log) {
+  let n = 0;
+  const snap = async (key, name) => { const d = await snapshot(page, dir, String(++n).padStart(2, '0') + '-' + name); d.file = require('path').join(dir, String(n).padStart(2, '0') + '-' + name.replace(/[^\w.-]+/g, '_') + '.png'); ev[key] = ev[key] || {}; ev[key][name] = d; return d; };
+  const attention = [];
+  const dismiss = async () => {
+    for (let i = 0; i < 6; i++) {
+      const m = page.locator('#dgic-status-message');
+      if (await m.isVisible().catch(() => false)) { await m.locator('button').first().click({ force: true }).catch(() => {}); await page.waitForTimeout(400); continue; }
+      const head = page.getByRole('heading', { name: 'Attention' }).filter({ visible: true }).first();
+      if (await head.isVisible().catch(() => false)) {
+        const txt = (await head.evaluate(h => (h.closest('.modal') || h.parentElement.parentElement).innerText).catch(() => '')).replace(/\s+/g, ' ').replace(/^Attention\s*/, '').replace(/\s*Close$/, '').trim();
+        attention.push(txt); log('WBX ATTENTION: ' + txt.slice(0, 300));
+        // click the Close button of THIS dialog (a page-wide "Close" hit other elements and left the dialog up)
+        const closed = await head.evaluate(h => { const m = h.closest('.modal') || h.closest('[role=dialog]'); if (!m) return false; const b = [...m.querySelectorAll('button, a.btn')].find(x => /Close|OK/i.test(x.innerText || x.title || '')); if (b) { b.click(); return true; } return false; }).catch(() => false);
+        if (!closed) await page.keyboard.press('Escape').catch(() => {});
+        await head.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+        await page.waitForTimeout(800); continue;
+      }
+      return;
+    }
+  };
+  const clickBtn = async name => {
+    const b = page.getByRole('button', { name }).filter({ visible: true }).first();
+    if (!(await b.isVisible().catch(() => false))) return false;
+    await dismiss();
+    await b.click({ timeout: 10000 }).catch(async () => b.click({ force: true }).catch(() => {}));
+    await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(2500);
+    return true;
+  };
+  return { snap, dismiss, clickBtn, attention };
+}
+
+// Account creation + account qualification. answers override the group defaults; bopOrCpp: 'BOP' | 'CPP' | 'N/A'.
+async function createAccount(page, t, ev, key, { writeBizUrl, state, naics, answers, bopOrCpp = 'BOP', log }) {
+  ev[key] = ev[key] || {};
+  // the account helper presses optional buttons (address "Accept As-Is", "Add Later", ...) through this
+  const clickIfExists = async name => {
+    const b = page.getByRole('button', { name });
+    if (!(await b.waitFor({ state: 'visible', timeout: 1500 }).then(() => true).catch(() => false))) { log('"' + name + '" not present, skipping'); return; }
+    await b.click({ timeout: 3000 }).catch(() => {}); log('"' + name + '" clicked');
+  };
+  await createAccountAndQualify(page, { clickIfExists,
+    writeBizUrl, testState: state, naics, trackMilestone: m => log('MILESTONE ' + m),
+    qualify: async (p, { safeNextClick }) => {
+      await p.locator('select[id*="IfCpLiabAndOrBusinessInterruptionCovWillBeRequested"]').first().selectOption(bopOrCpp === 'N/A' ? 'NA' : bopOrCpp).catch(async () => {
+        const sel = p.locator('select[id*="IfCpLiabAndOrBusinessInterruptionCovWillBeRequested"]').first();
+        const v = await sel.evaluate((el, want) => (Array.from(el.options).find(o => o.text.trim() === want) || {}).value, bopOrCpp).catch(() => null);
+        if (v) await sel.selectOption(v).catch(() => {});
+      });
+      await p.waitForTimeout(1500);
+      ev[key].acctQuestionsInitial = await readQuestions(p);
+      const qs = await answerAll(p, [['BOP or CPP', bopOrCpp], ...answers], { log });
+      ev[key].acctQuestions = qs;
+      await t.snap(key, 'account-qualification');
+      await safeNextClick(p);
+      await p.waitForTimeout(3500);
+    },
+  });
+  await t.dismiss();
+  const d = await t.snap(key, 'after-qualification');
+  ev[key].declined = /We appreciate your business, but at this time/i.test(d.text || '');
+  ev[key].productLines = /Product Lines Selection/i.test(d.text || '');
+  ev[key].bopToggleDisabled = await page.locator('#chk_businessowners').isDisabled().catch(() => null);
+  return ev[key];
+}
+
+async function selectBopAndFinish(page, t, ev, key, { answers, log }) {
+  const bop = page.locator('#chk_businessowners, label[for="chk_businessowners"]').first();
+  await bop.waitFor({ state: 'visible', timeout: 20000 });
+  await page.locator('#dgic-status-message').waitFor({ state: 'hidden', timeout: 120000 }).catch(() => {});
+  for (let i = 0; i < 3 && !(await page.locator('#chk_businessowners').isChecked().catch(() => false)); i++) { await bop.click({ force: true }).catch(() => {}); await page.waitForTimeout(600); }
+  await t.clickBtn('Next');
+  await t.dismiss();
+  ev[key].eligibilityQuestions = await answerAll(page, [['Property or General Liability losses', 'No'], ...answers], { log });
+  await t.snap(key, 'product-eligibility');
+  await t.clickBtn('Finish');
+  await page.waitForTimeout(6000);
+  await t.dismiss();
+  const d = await t.snap(key, 'landing');
+  ev[key].landingPage = (d.url || '').split('p=')[1]?.split('&')[0] || d.url;
+  ev[key].wbx = /CLBOPLite/i.test(d.url || '');
+  return ev[key];
+}
+
+async function toRiskDetails(page, t, key) {
+  const prior = page.locator('#ddlPriorCarrier');
+  await prior.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+  if (await prior.isVisible().catch(() => false) && !(await prior.inputValue().catch(() => ''))) {
+    const v = await prior.evaluate(el => (Array.from(el.options).find(o => o.value && o.value.trim()) || {}).value);
+    if (v) await prior.selectOption(v);
+  }
+  await t.clickBtn('Next'); await t.dismiss();
+  await t.clickBtn('Next'); await t.dismiss();
+  return /CLBOPLiteLocation/i.test(page.url());
+}
+
+const pageName = page => (page.url().split('p=')[1] || '').split('&')[0];
+
+// From Policy Details to the Review page; captures Policy Details, Businessowners, Risk Details, Review, Forms, Documents.
+async function walkToQuote(page, t, ev, key, { log }) {
+  const e = ev[key];
+  const prior = page.locator('#ddlPriorCarrier');
+  await t.snap(key, 'policy-details');
+  if (await prior.isVisible().catch(() => false) && !(await prior.inputValue().catch(() => ''))) {
+    const v = await prior.evaluate(el => (Array.from(el.options).find(o => o.value && o.value.trim()) || {}).value);
+    if (v) await prior.selectOption(v);
+  }
+  await t.clickBtn('Next'); await t.dismiss();
+  await t.snap(key, 'businessowners');
+  await t.clickBtn('Next'); await t.dismiss();
+  await t.snap(key, 'risk-details');
+  for (let i = 0; i < 4 && /CLBOPLiteLocation/i.test(page.url()); i++) {
+    e.risk = await fillRiskDetails(page, { log });
+    if (i === 0) await t.snap(key, 'risk-details-filled');
+    await t.clickBtn('Rate Quote');
+    await page.waitForTimeout(6000);
+    if (/LOBReview/i.test(page.url())) break;
+    await t.dismiss();
+  }
+  e.quoted = /LOBReview/i.test(page.url());
+  if (!e.quoted) { e.blocker = t.attention.slice(-2).join(' / ') || 'Rate Quote did not reach the Review page'; await t.snap(key, 'quote-blocked'); return e; }
+  await page.waitForTimeout(3000);
+  await t.snap(key, 'review');            // captured before any error dialog is closed
+  await t.dismiss();
+  await t.snap(key, 'review-summary');
+  e.quoteNumber = ((ev[key]['review-summary'].text || '').match(/\b(30\d{8})\b/) || [])[1] || null;
+  for (const tab of ['Forms', 'Documents']) {
+    const link = page.locator(`a:has-text("${tab}"), li:has-text("${tab}") a`).filter({ visible: true }).first();
+    if (await link.isVisible().catch(() => false)) { await link.click().catch(() => {}); await page.waitForTimeout(4000); await t.dismiss(); await t.snap(key, tab.toLowerCase()); }
+  }
+  return e;
+}
+
+// Risk Details popups: "Add New Location" / "Add New Building" -> capture the popup, Cancel (stay), and optionally OK.
+async function probePopup(page, t, ev, key, buttonId, label, { ok = false } = {}) {
+  const btn = page.locator('#' + buttonId + ', button:has-text("' + label + '")').filter({ visible: true }).first();
+  if (!(await btn.isVisible().catch(() => false))) return (ev[key][label] = { shown: false });
+  await btn.click().catch(() => {}); await page.waitForTimeout(2000);
+  const modal = page.locator('.modal.show, [role=dialog]').filter({ visible: true }).last();
+  const text = (await modal.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+  await t.snap(key, label.replace(/\s+/g, '-') + '-popup');
+  const res = { shown: true, text };
+  await modal.getByRole('button', { name: /Cancel/i }).first().click().catch(() => {});
+  await page.waitForTimeout(2000);
+  res.stayedOnRisk = /CLBOPLiteLocation/i.test(page.url());
+  if (ok) {
+    await btn.click().catch(() => {}); await page.waitForTimeout(2000);
+    await page.locator('.modal.show, [role=dialog]').filter({ visible: true }).last().getByRole('button', { name: /^OK$|Ok|Continue|Yes/ }).first().click().catch(() => {});
+    await page.waitForTimeout(8000); await t.dismiss();
+    const d = await t.snap(key, label.replace(/\s+/g, '-') + '-after-ok');
+    res.afterOkPage = pageName(page); res.convertedToStandard = !/CLBOPLite/i.test(page.url()) && /CLBOP/i.test(page.url()); res.afterOkHeadings = (d.headings || []).slice(0, 8);
+  }
+  ev[key][label] = res;
+  return res;
+}
+
+module.exports = { toRiskDetails, tools, createAccount, selectBopAndFinish, walkToQuote, probePopup, pageName };

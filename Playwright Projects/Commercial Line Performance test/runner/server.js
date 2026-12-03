@@ -388,9 +388,14 @@ const POLICY_STATES = ['DE', 'WI', 'PA', 'MI'];
 const CA_REFRESH_DATA = require(path.join(POLICY_DIR, 'helpers', 'caRefreshData.json'));
 const CA_REFRESH_STATES = CA_REFRESH_DATA.states;
 const CA_REFRESH_LOB = { BUSINESS_AUTO: { label: 'Business Auto' }, AUTO_DEALERS: { label: 'Auto Dealers' } };
+// "WB Express" project (ABP-1814/1817/1820/1823/1824): one job per WBX group runs WBX_Cases.test.js - every test case of
+// that group's QA workbook judged and written to a Word result document (runtime-data/wbx). Groups: helpers/wbx/wbxGroups.js.
+const WBX_GROUPS = Object.fromEntries(Object.entries(require(path.join(POLICY_DIR, 'helpers', 'wbx', 'wbxGroups.js')).GROUPS).map(([k, g]) => [k, { label: `${g.label} (${g.story})` }]));
+const WBX_STATES = ['PA'];
 const POLICY_PROJECTS = {
   REGRESSION: { label: 'Regression' },
   CA_REFRESH: { label: 'CA Refresh' },
+  WB_EXPRESS: { label: 'WB Express' },
 };
 // Shown in this order regardless of which are wired up yet; the UI greys out
 // any key missing from helpers/envConfig.js's ENV_URLS so a click can never
@@ -825,6 +830,25 @@ app.get('/api/caRefresh/runs', (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ── WB Express results (Policy tab, project "WB Express"): one history line per group run + its Word result document ──
+const WBX_DIR = path.join(POLICY_DIR, 'runtime-data', 'wbx');
+app.use('/reports/wbx', express.static(WBX_DIR, {
+  setHeaders: (res, file) => { if (/\.docx$/i.test(file)) res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file)}"`); },
+}));
+app.get('/api/wbx/runs', (req, res) => {
+  try {
+    const runs = [];
+    try {
+      for (const line of fs.readFileSync(path.join(WBX_DIR, 'history.jsonl'), 'utf8').split(String.fromCharCode(10))) {
+        if (!line.trim()) continue;
+        try { runs.push(JSON.parse(line)); } catch (e) { /* skip a damaged line */ }
+      }
+    } catch (e) { /* no history yet */ }
+    runs.sort((a, b) => String(b.time).localeCompare(String(a.time)));
+    res.json({ runs });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // The saved name belongs to the saved email; a different signed-in person doesn't inherit it.
 function signedInSettings(req) {
   const s = loadSettings();
@@ -907,6 +931,7 @@ app.get('/api/config', (req, res) => {
       states: POLICY_STATES,
       projects: POLICY_PROJECTS,
       caRefresh: { states: CA_REFRESH_STATES, lobs: CA_REFRESH_LOB },
+      wbx: { states: WBX_STATES, lobs: WBX_GROUPS },
       envs: POLICY_ENV_ORDER.map((key) => ({ key, configured: Boolean(ENV_URLS[key]) })),
     },
     claims: {
@@ -989,7 +1014,7 @@ app.get('/api/entitlements', (req, res) => {
 // ── Admin console (admin-only): read/write the shared admin config on V: ─────
 // All tools (keys) the Admin tab can grant/revoke, with friendly labels for the UI.
 const SUITE_LABELS = {
-  policy: 'Policy Tests', claims: 'Claims (ClaimCenter)', smartComm: 'SmartCOMM Validator', regression: 'Regression (ClaimCenter)',
+  policy: 'WB (WriteBiz)', claims: 'Claims (ClaimCenter)', smartComm: 'SmartCOMM Validator', regression: 'Regression (ClaimCenter)',
   jiraReport: 'Jira Tools', reconciliation: 'Migration Reconciliation',
   updateValidation: 'Data Update & Dropdown Validation', pdfCompare: 'PDF Compare', oneInc: 'OneInc Payments',
 };
@@ -1405,8 +1430,21 @@ function buildCaRefreshJob(j) {
   };
 }
 
+function buildWbxJob(j) {
+  if (!WBX_GROUPS[j.lob]) throw new Error(`Unknown WB Express group "${j.lob}"`);
+  if (!WBX_STATES.includes(j.state)) throw new Error(`Unknown WB Express state "${j.state}"`);
+  const envKey = String(j.env || '').toLowerCase();
+  if (!ENV_URLS[envKey]) throw new Error(`Env "${j.env}" isn't configured yet - add ENV_URLS.${envKey} in helpers/envConfig.js before running it.`);
+  return {
+    label: `WB Express · ${WBX_GROUPS[j.lob].label} · ${j.state} · ${envKey.toUpperCase()}`,
+    cwd: POLICY_DIR, cmd: 'npx', args: ['playwright', 'test', 'WBX_Cases.test.js', '--project=chromium'],
+    env: { TEST_ENV: envKey, TEST_STATE: j.state, WBX_GROUP: j.lob },
+  };
+}
+
 function buildPolicyJob(j) {
   if (j.project === 'CA_REFRESH') return buildCaRefreshJob(j);
+  if (j.project === 'WB_EXPRESS') return buildWbxJob(j);
   const lob = POLICY_LOB[j.lob];
   if (!lob) throw new Error(`Unknown LOB "${j.lob}"`);
   if (!POLICY_STATES.includes(j.state)) throw new Error(`Unknown state "${j.state}"`);
@@ -1993,7 +2031,7 @@ function runBlocker(suite, jobs, identity) {
     for (const st of [...new Set(list.map((j) => j && j.state).filter(Boolean))]) {
       const user = process.env[`WB_USER_${st}`] || process.env.WB_USER, pass = process.env[`WB_PASS_${st}`] || process.env.WB_PASS;
       if (!String(user || '').trim() || !String(pass || '').trim()) {
-        return { error: `Policy Tests need a WriteBiz login for ${st}. Add the ${st} username and password on the Settings tab (Policy credentials), Save, then run again.`, fix: { tab: 'settings', field: `settingsWbUser${st}`, label: `${st} WriteBiz login` } };
+        return { error: `WB tests need a WriteBiz login for ${st}. Add the ${st} username and password on the Settings tab (Policy credentials), Save, then run again.`, fix: { tab: 'settings', field: `settingsWbUser${st}`, label: `${st} WriteBiz login` } };
       }
     }
   }
@@ -2107,7 +2145,7 @@ app.get('/api/stats', (req, res) => {
     if (!byUser[key].lastTs || r.ts > byUser[key].lastTs) byUser[key].lastTs = r.ts;
   }
   const toolLabels = {
-    policy: 'Policy Tests', claims: 'Claims (ClaimCenter)', smartComm: 'SmartCOMM Validator', regression: 'Regression (ClaimCenter)',
+    policy: 'WB (WriteBiz)', claims: 'Claims (ClaimCenter)', smartComm: 'SmartCOMM Validator', regression: 'Regression (ClaimCenter)',
     jiraReport: 'Jira Tools', reconciliation: 'Migration Reconciliation',
     updateValidation: 'Data Update & Dropdown Validation', pdfCompare: 'PDF Compare', oneInc: 'OneInc Payments',
   };
