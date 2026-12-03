@@ -215,7 +215,14 @@ async function retryTracker(token) {
 // Status refresh on its own (Runner button / weekly deck refresh).
 async function syncTrackerStatuses() {
   const statuses = await getStatuses((await tracker.listEntries()).map((e) => e.jiraId));
-  const r = await tracker.syncStatuses(statuses, { backupDir: BACKUP_DIR });
+  let r;
+  try { r = await tracker.syncStatuses(statuses, { backupDir: BACKUP_DIR }); } catch (e) {
+    // tracker locked / mirror only: still bring the test case sheet up to JIRA's current statuses
+    const entries = (await tracker.listEntries()).map((x) => (statuses[x.jiraId] ? { ...x, status: statuses[x.jiraId] } : x));
+    let testCases;
+    try { testCases = await require('./testCases').syncDefects(entries); } catch (e2) { testCases = { ok: false, skipped: e2.message }; }
+    return { changes: [], trackerError: e.message, testCases };
+  }
   return { ...r, testCases: await syncTestCases() };
 }
 

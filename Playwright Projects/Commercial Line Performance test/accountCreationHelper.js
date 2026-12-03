@@ -155,7 +155,10 @@ async function safeNextClick(page) {
   await btn.click();
 }
 
-async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfExists, trackMilestone }) {
+// naics: NAICS code to pick (default 811210, the contractor code every LOB flow uses).
+// qualify(page, helpers): optional - replaces the default account-qualification answers (WB Express groups answer their own
+// questions); called once the qualification screen is showing, before the final Next.
+async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfExists, trackMilestone, naics = '811210', qualify = null }) {
   const state = testState;
   console.log('createAccountAndQualify: state=' + state);
 
@@ -539,7 +542,7 @@ async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfEx
     await naicsInput.click({ clickCount: 3 });
     await naicsInput.fill('');
     await page.waitForTimeout(200);
-    await naicsInput.type('811210', { delay: 70 });
+    await naicsInput.type(naics, { delay: 70 });
 
     // CONFIRMED live 2026-09-15 (NAICS_DEBUG dump): typing the code renders
     // a DataTables grid (#txtNAICSCode_resultsTable, one <tr> per business
@@ -591,7 +594,7 @@ async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfEx
       console.log('NAICS selection not committed - retry ' + retry);
       await naicsInput.fill('');
       await page.waitForTimeout(200);
-      await naicsInput.type('811210', { delay: 70 });
+      await naicsInput.type(naics, { delay: 70 });
       const row = page.locator('#txtNAICSCode_resultsTable tbody tr').first();
       if (await row.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false)) {
         await page.waitForTimeout(500);
@@ -689,6 +692,11 @@ async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfEx
       }
   }
 
+  if (qualify) {
+    await qualify(page, { dismissStatusModal, safeNextClick });
+    if (trackMilestone) trackMilestone('Account Created');
+    return;
+  }
   await coverageDropdown.selectOption('BOP');
 
   // ── Q1-Q4: BOP/CPP, Building Coverage, Power Units, Employees ────────────────

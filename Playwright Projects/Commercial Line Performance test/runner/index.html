@@ -3576,7 +3576,7 @@
   function ebtChanges(ch) { return ch && ch.length ? ch.map(function (c) { return c.id + ' ' + c.from + ' → ' + c.to; }).join('; ') : 'no status changes'; }
   document.getElementById('ebtSyncBtn').addEventListener('click', function () {
     var st = document.getElementById('ebtToolsStatus'); st.textContent = 'Checking JIRA...';
-    ebtPost('/api/ebt/syncStatuses', {}).then(function (r) { st.textContent = 'Tracker: ' + ebtChanges(r.changes); }).catch(function (e) { st.textContent = e.message; });
+    ebtPost('/api/ebt/syncStatuses', {}).then(function (r) { var tc = r.testCases || {}; st.textContent = (r.trackerError ? 'Tracker not updated: ' + r.trackerError : 'Tracker: ' + ebtChanges(r.changes)) + ' | Test case sheet (EBT Defects + Dashboard): ' + (tc.ok ? tc.rows + ' defects copied' + (tc.unmapped && tc.unmapped.length ? ', ' + tc.unmapped.length + ' reporter(s) not mapped to a team' : '') : 'not updated - ' + (tc.skipped || 'unknown')); }).catch(function (e) { st.textContent = e.message; });
   });
   document.getElementById('ebtMailBtn').addEventListener('click', function () {
     var st = document.getElementById('ebtToolsStatus'); st.textContent = 'Building the EBT status e-mail (under a minute)...';
