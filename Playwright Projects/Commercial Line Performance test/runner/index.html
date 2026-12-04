@@ -2509,7 +2509,8 @@
         var bar = '<span class="oi-bar">' + (total ? '<span class="p" style="width:' + (100 * pass / total) + '%"></span><span class="f" style="width:' + (100 * fail / total) + '%"></span><span class="b" style="width:' + (100 * blk / total) + '%"></span>' : '') + '</span>';
         var m = /^(.*) \((ABP-\d+)\)$/.exec(g.label) || [null, g.label, ''];
         return '<button type="button" class="oi2-story' + (g.group === wbxSel ? ' sel' : '') + '" data-g="' + g.group + '"><span><b>' + caEsc(m[2] || g.group) + '</b>' +
-          (g.run ? '<span class="oi-rd READY">' + caEsc(g.run.state) + '</span>' : '<span class="oi-rd UNKNOWN">NOT RUN</span>') + '<small>' + caEsc(m[1]) + '</small></span>' +
+          (g.run ? '<span class="oi-rd READY">' + caEsc(g.run.state) + '</span>' : '<span class="oi-rd UNKNOWN">NOT RUN</span>') + '<small>' + caEsc(m[1]) + '</small>' +
+          (g.progress && g.progress.running ? '<small><span class="oi-st RUNNING">RUNNING ' + g.progress.index + '/' + g.progress.total + '</span> ' + caEsc(g.progress.step) + '</small>' : '') + '</span>' +
           '<span class="pct" title="' + (g.run ? pass + ' pass · ' + (c.PARTIAL || 0) + ' partial · ' + fail + ' fail · ' + blk + ' blocked · ' + (c.NOT_AUTOMATED || 0) + ' not automated' : 'No run yet') + '">' + bar + (g.run ? pct + '%' : '') + '</span></button>';
       }).join('');
       Array.prototype.forEach.call(document.querySelectorAll('#wbxTiles .oi2-story'), function (el) { el.addEventListener('click', function () { wbxSel = el.getAttribute('data-g'); wbxOpen = {}; document.getElementById('wbxFSection').innerHTML = '<option value="">All sections</option>'; loadWbxStatus(); }); });
@@ -2525,7 +2526,8 @@
     if (!g) return;
     if (!g.run) { head.innerHTML = '<div class="oi2-title">' + caEsc(g.label) + '</div><div class="muted">No run yet' + (document.getElementById('wbxStatusState').value ? ' for this state' : '') + '.</div>'; body.innerHTML = '<tr><td colspan="5"><span class="stats-empty">No results yet.</span></td></tr>'; doc.style.display = 'none'; document.getElementById('wbxObs').innerHTML = ''; document.getElementById('wbxGroupRuns').innerHTML = ''; return; }
     var r = g.run, c = r.counts || {}, total = r.cases.length;
-    head.innerHTML = '<div class="oi2-title">' + caEsc(g.label) + ' <span class="oi-rd READY">' + caEsc(r.state) + '</span> <span class="oi-rd UNKNOWN">' + caEsc(String(r.env || '').toUpperCase()) + '</span></div>' +
+    var pg = g.progress && g.progress.running ? '<div style="margin:6px 0;padding:6px 10px;border:1px solid var(--accent);border-radius:6px;font-size:12.5px"><span class="oi-st RUNNING">RUNNING</span> ' + caEsc(g.progress.state) + ' · step ' + g.progress.index + ' of ' + g.progress.total + ': <b>' + caEsc(g.progress.step) + '</b> · started ' + caEsc(new Date(g.progress.started).toLocaleTimeString()) + ' · updated ' + caEsc(new Date(g.progress.updated).toLocaleTimeString()) + ' (on ' + caEsc(g.progress.host || '?') + '). The table shows the previous run until this one finishes.</div>' : '';
+    head.innerHTML = pg + '<div class="oi2-title">' + caEsc(g.label) + ' <span class="oi-rd READY">' + caEsc(r.state) + '</span> <span class="oi-rd UNKNOWN">' + caEsc(String(r.env || '').toUpperCase()) + '</span></div>' +
       '<div class="muted" style="font-size:12.5px;margin-top:2px">Last run ' + caEsc(new Date(r.time).toLocaleString()) + ' · ' + total + ' cases · ' + ['PASS', 'PARTIAL', 'FAIL', 'BLOCKED', 'NOT_AUTOMATED'].filter(function (k) { return c[k]; }).map(function (k) { return c[k] + ' ' + k.replace('_', ' ').toLowerCase(); }).join(', ') +
       (r.submissions.length ? '<br>Submissions: ' + caEsc(r.submissions.join(', ')) : '') + '</div>';
     if (r.doc) { doc.href = r.doc; doc.style.display = ''; } else doc.style.display = 'none';
@@ -2581,7 +2583,11 @@
     if (!wbxSel) return;
     wbxRun([wbxSel]);
   });
-  setInterval(function () { if (document.getElementById('wbxStatusCard').style.display !== 'none') loadWbxStatus(); }, 60000);
+  setInterval(function () {
+    if (document.getElementById('wbxStatusCard').style.display === 'none') return;
+    var running = ((wbxData && wbxData.groups) || []).some(function (g) { return g.progress && g.progress.running; });
+    if (running || !window.__wbxLast || Date.now() - window.__wbxLast > 60000) { window.__wbxLast = Date.now(); loadWbxStatus(); }
+  }, 15000);
   document.getElementById('wbxHistoryRefresh').addEventListener('click', loadWbxHistory);
   setInterval(function () { if (document.getElementById('wbxHistoryCard').style.display !== 'none') loadWbxHistory(); }, 30000);
 

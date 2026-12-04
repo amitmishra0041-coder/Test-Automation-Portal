@@ -864,6 +864,10 @@ app.get('/api/wbx/status', (req, res) => {
         try { const r = JSON.parse(fs.readFileSync(f, 'utf8')); all.set(d, { d, r, t: r.time || new Date(r.executedAt || 0).toISOString() }); } catch (e) { /* damaged */ }
       }
     }
+    // live progress files (progress_<GROUP>_<env>_<STATE>.json) - running if updated in the last 20 minutes and not done
+    const prog = {};
+    for (const base of wbxDirs()) { let fsx = []; try { fsx = fs.readdirSync(base).filter(f => /^progress_.*\.json$/.test(f)); } catch (e) { /* none */ } for (const f of fsx) { try { const p = JSON.parse(fs.readFileSync(path.join(base, f), 'utf8')); if (p.env !== env || (state && p.state !== state)) continue; const prev = prog[p.group]; if (!prev || p.updated > prev.updated) prog[p.group] = p; } catch (e) { /* half-written */ } } }
+    for (const k of Object.keys(prog)) { const p = prog[k]; p.running = !p.done && Date.now() - new Date(p.updated).getTime() < 20 * 60 * 1000; }
     const groups = [];
     for (const key of Object.keys(WBX_GROUPS)) {
       const runs = [...all.values()].filter(x => x.d.startsWith(key + '_' + env + '_') && (!state || String(x.r.state || '').toUpperCase() === state))
@@ -873,10 +877,10 @@ app.get('/api/wbx/status', (req, res) => {
         .filter(x => x.r.doc && (!x.r.scenarios || ['main', 'decline', 'cpp', 'other', 'location', 'building', 'buildingcov'].every(s => x.r.scenarios.includes(s))))
         .sort((a, b) => String(b.t).localeCompare(String(a.t)));
       const hit = runs[0];
-      if (!hit) { groups.push({ group: key, label: WBX_GROUPS[key].label, run: null, history: [] }); continue; }
+      if (!hit) { groups.push({ group: key, label: WBX_GROUPS[key].label, run: null, history: [], progress: prog[key] || null }); continue; }
       const cases = (hit.r.results || []).map(c => ({ tc: c.tc, section: c.section, name: c.name, status: c.status, detail: c.detail, evidence: c.evidence && !/^[A-Za-z]:|^\//.test(c.evidence) ? `/reports/wbx/${encodeURIComponent(hit.d)}/${c.evidence.split('/').map(encodeURIComponent).join('/')}` : null }));
       const counts = {}; for (const c of cases) counts[c.status] = (counts[c.status] || 0) + 1;
-      groups.push({ group: key, label: WBX_GROUPS[key].label,
+      groups.push({ group: key, label: WBX_GROUPS[key].label, progress: prog[key] || null,
         run: { folder: hit.d, state: hit.r.state, env: hit.r.env, time: hit.t, counts, cases, doc: hit.r.doc ? '/reports/wbx/' + encodeURIComponent(hit.r.doc) : null, submissions: hit.r.submissions || [], observations: (hit.r.observations || []).slice(0, 40) },
         history: runs.slice(0, 10).map(x => { const c = {}; for (const k of x.r.results || []) c[k.status] = (c[k.status] || 0) + 1; return { time: x.t, state: x.r.state, counts: c, doc: x.r.doc ? '/reports/wbx/' + encodeURIComponent(x.r.doc) : null }; }) });
     }

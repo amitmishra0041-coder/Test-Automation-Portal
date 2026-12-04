@@ -32,6 +32,11 @@ test('WB Express cases', async ({ page: basePage }) => {
   const dir = path.join(OUT, `${groupKey}_${env}_${stamp}`);
   const ev = {}; const observations = []; const submissions = [];
   const log = m => console.log(m);
+  // live progress for the Runner board: one small JSON per group on the team share (and locally), rewritten per scenario
+  const PROG_DIRS = [OUT, process.env.WBX_SHARE_DIR || (fs.existsSync('V:/Amit Int/WB Express') ? 'V:/Amit Int/WB Express/results' : null)].filter(Boolean);
+  const progStart = new Date().toISOString();
+  const wbxProgress = (step, done = false) => { for (const d of PROG_DIRS) try { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `progress_${groupKey}_${env}_${state}.json`), JSON.stringify({ group: groupKey, env, state, started: progStart, updated: new Date().toISOString(), step, index: scenarios.indexOf(step) + 1, total: scenarios.length, scenarios, done, host: require('os').hostname() })); } catch (e) { /* share offline */ } };
+  wbxProgress('starting');
   if (!process.env.WBX_CLASS && g.classPrefer) process.env.WBX_CLASS = g.classPrefer;
   // Dashboard "Attention" notice (Umbrella submission messages) can cover Create Client - close it whenever it blocks.
   await basePage.addLocatorHandler(basePage.locator('.modal.show').filter({ hasText: /is available for your review|from rating\. Please contact/ }), async m => {
@@ -52,6 +57,7 @@ test('WB Express cases', async ({ page: basePage }) => {
     await page.context().clearCookies().catch(() => {});
     const t = tools(page, path.join(dir, key), ev, log);
     console.log(`=== WBX ${groupKey} scenario ${key}`);
+    wbxProgress(key);
     try { await fn(page, t); } catch (e) { ev[key] = ev[key] || {}; ev[key].error = e.message.split('\n')[0]; console.log(`scenario ${key} error: ${ev[key].error}`); await t.snap(key, 'automation-error').catch(() => {}); }
     t.attention.forEach(a => observations.push(`[${key}] WriteBiz message: ${a}`));
     const num = ((ev[key] && Object.values(ev[key]).map(v => v && v.text).filter(Boolean).join(' ')) || '').match(/\b(30\d{8})-\d+:/);
@@ -210,6 +216,7 @@ test('WB Express cases', async ({ page: basePage }) => {
     })().catch(e => ({ error: e.message.split(String.fromCharCode(10))[0] }));
   });
 
+  wbxProgress('judging cases and writing the Word document');
   // Judge every case in this group's workbook
   const results = CASES[groupKey].cases.map(c => ({ tc: c.tc, section: c.section, name: c.name, ...evaluate(c, ev, g) }));
   if (ev.main && ev.main.blocker) observations.unshift('Main scenario blocker: ' + ev.main.blocker);
@@ -231,5 +238,6 @@ test('WB Express cases', async ({ page: basePage }) => {
     fs.copyFileSync(path.join(OUT, docName), path.join(SHARE, docName));
     fs.appendFileSync(path.join(SHARE, 'history.jsonl'), JSON.stringify({ time: new Date().toISOString(), group: groupKey, story: g.story, label: g.label, env, state, counts, blocker: ev.main && ev.main.blocker || null, submissions: run.submissions, doc: docName, folder: path.basename(dir) }) + String.fromCharCode(10));
   } catch (e) { console.log('WBX share copy failed: ' + e.message); }
+  wbxProgress('finished', true);
   console.log(`WBX RESULT ${groupKey}: ${JSON.stringify(counts)} doc=${docName}`);
 });
