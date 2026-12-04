@@ -672,6 +672,11 @@
     </div>
     <div id="caRefreshHistory"><span class="stats-empty">Loading...</span></div>
   </div>
+    <div class="card" id="wbxStatusCard" style="display:none;margin-top:16px">
+    <div class="out-toolbar"><h2 style="margin:0">WB Express case status</h2><select id="wbxStatusState" title="State of the runs shown"></select><button id="wbxStatusRefresh" type="button">Refresh</button></div>
+    <div id="wbxTiles" style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0"></div>
+    <div id="wbxCases"></div>
+  </div>
     <div class="card" id="wbxHistoryCard" style="display:none;margin-top:16px">
     <div class="out-toolbar"><h2 style="margin:0">WB Express results</h2><button id="wbxHistoryRefresh" type="button">Refresh</button></div>
     <p class="stats-empty" style="margin:6px 0 10px">One line per group run: test-case counts by result and the Word result document (every test case of the group's QA workbook with its result, detail and screenshot).</p>
@@ -2323,7 +2328,7 @@
       renderPolicyStates();
       updatePolicyPreview();
       loadCaRefreshHistory();
-      loadWbxHistory();
+      loadWbxHistory(); loadWbxStatus();
       syncCaRunUntil();
     };
   }
@@ -2436,6 +2441,40 @@
       }).join('') + '</tbody></table>';
     }).catch(function (e) { document.getElementById('wbxHistory').innerHTML = '<span class="stats-empty">Could not load results: ' + caEsc(e.message) + '</span>'; });
   }
+
+  // ── WB Express case status board: one tile per group (latest run), click a tile for its cases ──
+  var wbxStatusSel = null;
+  var WBX_COL = { PASS: '#2e7d32', PARTIAL: '#b58900', FAIL: '#c62828', BLOCKED: '#6a1b9a', NOT_AUTOMATED: '#757575' };
+  function loadWbxStatus() {
+    var card = document.getElementById('wbxStatusCard');
+    if (!policyIsWbx()) { card.style.display = 'none'; return; }
+    card.style.display = '';
+    var stSel = document.getElementById('wbxStatusState');
+    if (!stSel.options.length) { stSel.innerHTML = '<option value="">All states</option>' + (config.policy.wbx.states || []).map(function (s) { return '<option>' + caEsc(s) + '</option>'; }).join(''); }
+    fetch('/api/wbx/status?env=test&state=' + encodeURIComponent(stSel.value)).then(function (r) { return r.json(); }).then(function (b) {
+      var order = ['PASS', 'PARTIAL', 'FAIL', 'BLOCKED', 'NOT_AUTOMATED'];
+      var groups = b.groups || [];
+      document.getElementById('wbxTiles').innerHTML = groups.map(function (g) {
+        var c = (g.run && g.run.counts) || {}; var total = order.reduce(function (n, k) { return n + (c[k] || 0); }, 0);
+        var bar = total ? order.map(function (k) { return c[k] ? '<span title="' + c[k] + ' ' + k + '" style="display:inline-block;height:6px;width:' + (100 * c[k] / total) + '%;background:' + WBX_COL[k] + '"></span>' : ''; }).join('') : '';
+        var tip = g.run ? (g.run.state + ' · ' + new Date(g.run.executedAt).toLocaleString() + ' · ' + order.filter(function (k) { return c[k]; }).map(function (k) { return c[k] + ' ' + k; }).join(', ')) : 'Not run yet';
+        return '<button type="button" class="wbx-tile" data-g="' + g.group + '" title="' + caEsc(tip) + '" style="min-width:170px;text-align:left;padding:6px 8px;' + (wbxStatusSel === g.group ? 'outline:2px solid #003C71;' : '') + '"><b>' + caEsc(g.label) + '</b><br>' +
+          (g.run ? '<span style="color:' + WBX_COL.PASS + '">' + (c.PASS || 0) + '</span> / ' + total + ' pass' + (c.FAIL ? ' · <span style="color:' + WBX_COL.FAIL + '">' + c.FAIL + ' fail</span>' : '') + (c.BLOCKED ? ' · <span style="color:' + WBX_COL.BLOCKED + '">' + c.BLOCKED + ' blocked</span>' : '') : '<span class="stats-empty">not run</span>') +
+          '<div style="display:flex;margin-top:4px;width:100%">' + bar + '</div></button>';
+      }).join('');
+      Array.prototype.forEach.call(document.querySelectorAll('.wbx-tile'), function (el) { el.addEventListener('click', function () { wbxStatusSel = el.getAttribute('data-g'); loadWbxStatus(); }); });
+      var g = groups.filter(function (x) { return x.group === wbxStatusSel; })[0];
+      var box = document.getElementById('wbxCases');
+      if (!g) { box.innerHTML = '<span class="stats-empty">Pick a group to see its test cases.</span>'; return; }
+      if (!g.run) { box.innerHTML = '<span class="stats-empty">No run yet for this group.</span>'; return; }
+      box.innerHTML = '<table class="stats"><thead><tr><th>TC</th><th>Section</th><th>Test case</th><th>Result</th></tr></thead><tbody>' + g.run.cases.map(function (c) {
+        return '<tr title="' + caEsc(c.detail || '') + '"><td>' + caEsc(c.tc) + '</td><td>' + caEsc(c.section || '') + '</td><td>' + caEsc(String(c.name || '').replace(/^TC\d+_/, '').slice(0, 140)) + '</td><td><b style="color:' + (WBX_COL[c.status] || '#000') + '">' + caEsc(String(c.status).replace('_', ' ')) + '</b></td></tr>';
+      }).join('') + '</tbody></table>';
+    }).catch(function (e) { document.getElementById('wbxCases').innerHTML = '<span class="stats-empty">Could not load status: ' + caEsc(e.message) + '</span>'; });
+  }
+  document.getElementById('wbxStatusRefresh').addEventListener('click', loadWbxStatus);
+  document.getElementById('wbxStatusState').addEventListener('change', loadWbxStatus);
+  setInterval(function () { if (document.getElementById('wbxStatusCard').style.display !== 'none') loadWbxStatus(); }, 60000);
   document.getElementById('wbxHistoryRefresh').addEventListener('click', loadWbxHistory);
   setInterval(function () { if (document.getElementById('wbxHistoryCard').style.display !== 'none') loadWbxHistory(); }, 30000);
 

@@ -29,7 +29,8 @@ function fieldInfo(page, labels) {
       const lr = lab.getBoundingClientRect();
       let sel = ctl && ctl.closest('.bootstrap-select') ? ctl.closest('.bootstrap-select').querySelector('select') : ctl;
       out[want] = { found: true, top: Math.round(lr.top + window.scrollY), left: Math.round(lr.left), ctlTop: Math.round(r.top + window.scrollY),
-        value: sel ? (sel.tagName === 'SELECT' ? (sel.options[sel.selectedIndex] || {}).text : sel.value) : null,
+        value: sel ? (sel.tagName === 'SELECT' ? (sel.options[sel.selectedIndex] || {}).text : (sel.type === 'checkbox' || sel.type === 'radio') ? (sel.checked ? 'Yes' : 'No') : sel.value) : null,
+        beside: !!ctl && Math.abs(r.top - lr.top) <= 20 && r.left > lr.left,
         disabled: sel ? !!(sel.disabled || sel.readOnly || sel.getAttribute('aria-readonly') === 'true' || sel.closest('[disabled]')) : null,
         textOnly: !sel };
     }
@@ -37,7 +38,8 @@ function fieldInfo(page, labels) {
   }, labels);
 }
 // fields share a row when their label tops are within 25px (horizontal layout)
-const sameRow = info => { const tops = Object.values(info).filter(x => x.found).map(x => x.top); return tops.length > 1 && Math.max(...tops) - Math.min(...tops) <= 25; };
+// "horizontal layout" on WriteBiz = each label sits to the left of its control on the same line (label | field)
+const sameRow = info => { const f = Object.values(info).filter(x => x.found); return f.length > 0 && f.every(x => x.beside || x.textOnly); };
 
 // TC11: tabs present (UW absent) + read-only Primary Named Insured / Agency Code
 async function policyDetails(page, t, ev, key) {

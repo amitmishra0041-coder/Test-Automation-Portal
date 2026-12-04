@@ -14,6 +14,7 @@ function headerRule(ev) { const h = ((ev.main && ev.main.probes && ev.main.probe
   const bold = Number(wb.weight) >= 600 || /bold/.test(wb.weight); const ital = ex.style === 'italic'; const col = [wb.color, ex.color].every(c => /rgb\(0, 60, 113\)/.test(c));
   const d = `WriteBiz weight ${wb.weight}, Express style ${ex.style}, colour ${wb.color}`;
   return bold && ital && col ? { ok: 'header style matches (' + d + ')' } : { bad: 'header style differs (' + d + '; expected bold / italic / #003C71)' }; }
+function stuckGate(ev) { const i = ev.main && ev.main.issue; return i && i.error && /Issuance row .* never appeared/.test(i.error) ? R('BLOCKED', 'Approved in PolicyCenter but the submission never reached the WriteBiz issuance cart; PolicyCenter still shows "Quoted / Under UW Review"', shot(ev, 'main', 'after-issue')) : null; }
 function quoteGate(ev) { return ev.main && ev.main.quoted ? null : R('BLOCKED', 'Submission could not be quoted: ' + ((ev.main && ev.main.blocker) || 'main scenario did not reach Review')); }
 function scenarioGate(ev, k, what) { return ev[k] ? null : R('NOT_AUTOMATED', `${what} scenario was not run`); }
 
@@ -21,9 +22,15 @@ const RULES = [
   { re: /created if the eligibility checks are met AND answered account questions are non-fatal/i, fn: (ev, g) => {
       const m = ev.main || {}; if (!m.wbx) return R('FAIL', `Landed on ${m.landingPage || '?'} instead of the WriteBiz Express Policy Details page`, shot(ev, 'main', 'landing'));
       return R('PARTIAL', 'Account-creation path verified: WBX submission created and landed on WriteBiz Express Policy Details. Add New Quote from Client Summary / WB landing page and the PolicyCenter WBX flag not run.', shot(ev, 'main', 'landing')); } },
-  { re: /risk is rejected .* fatal response/i, fn: ev => scenarioGate(ev, 'decline', 'Fatal-answer') || (ev.decline.declined
-      ? R('PARTIAL', `Fatal answer (${ev.decline.fatalAnswer}) gave "We appreciate your business..." and no submission. Add New Quote checks and every listed fatal question not run.`, shot(ev, 'decline', 'after-qualification'))
-      : R('FAIL', `Fatal answer (${ev.decline.fatalAnswer}) did not decline the account`, shot(ev, 'decline', 'after-qualification'))) },
+  { re: /risk is rejected .* fatal response/i, fn: (ev, g) => scenarioGate(ev, 'decline', 'Fatal-answer') || (() => {
+      if (!ev.decline.declined) return R('FAIL', `Fatal answer (${ev.decline.fatalAnswer}) did not decline the account`, shot(ev, 'decline', 'after-qualification'));
+      const tried = (ev.fatal && ev.fatal.tried) || []; const notDeclined = tried.filter(x => !x.declined && !x.error); const errs = tried.filter(x => x.error);
+      const per = tried.map(x => `"${x.question}" = ${x.answer}: ${x.error ? 'not run (' + x.error.slice(0, 60) + ')' : x.declined ? 'declined' : 'NOT declined (' + (x.page || 'submission created') + ')'}`).join('; ');
+      const base = `Fatal answer (${ev.decline.fatalAnswer}) declined`;
+      if (notDeclined.length) return R('FAIL', base + '; group questions: ' + per, shot(ev, 'decline', 'after-qualification'));
+      const listed = (g.groupQuestions || []).length;
+      const anq = ev.decline.addNewQuoteShown; if (anq) return R('FAIL', base + ' but "Add New Quote" is still offered after the decline', shot(ev, 'decline', 'after-qualification'));
+      return R(errs.length || (listed && !tried.length) || anq == null ? 'PARTIAL' : 'PASS', base + (tried.length ? '; each group question with its fatal answer: ' + per : listed ? '; per-question fatal runs not done' : '; no group-specific fatal questions for this group') + (anq === 0 ? '; "Add New Quote" not offered after the decline' : '; Add New Quote not checked'), shot(ev, 'decline', 'after-qualification')); })() },
   { re: /underwriting questions for .* displayed on the Account Qualification/i, fn: (ev, g) => {
       const acct = (ev.main.acctQuestions || []).map(q => q.text).join(' || ');
       const elig = (ev.main.eligibilityQuestions || []).map(q => q.text).join(' || ');
@@ -44,6 +51,9 @@ const RULES = [
       const p = pr(ev, 'main', 'policyDetails'); if (!p || p.error) return R('BLOCKED', 'Policy Details probe: ' + ((p && p.error) || 'not run'));
       const tabs = p.tabs.join(' | '); const miss = ['Policy Details', 'Businessowners', 'Risk Details', 'Rate', 'Review'].filter(x => !p.tabs.some(tb => tb.toLowerCase().startsWith(x.toLowerCase())));
       const uw = p.tabs.some(tb => /^(UW|Underwriting)\b/i.test(tb)); const editable = p.readOnly.filter(x => x.editable).map(x => x.sec + ':' + x.id);
+      // Primary Named Insured renders as display text (not inputs) = read-only; Agency Code is txtProducerCode
+      const code = field(ev, 'main', 'policy-details', 'txtProducerCode'); const pniText = /Primary Named Insured\s*\n[^\n]+/.test(txt(ev, 'main', 'policy-details'));
+      if (!p.readOnly.length && pniText && code) { p.readOnly.push({ sec: 'Primary Named Insured', id: '(display text)', editable: false }, { sec: 'Agency', id: 'txtProducerCode', editable: !(code.disabled || code.readonly) }); if (!(code.disabled || code.readonly)) editable.push('Agency:txtProducerCode'); }
       const bad = [miss.length && 'Tabs missing: ' + miss.join(', '), uw && 'UW tab shown', editable.length && 'Editable read-only fields: ' + editable.join(', '), !p.readOnly.length && 'Primary Named Insured / Agency Code fields not found'].filter(Boolean);
       return R(bad.length ? 'FAIL' : 'PASS', (bad.length ? bad.join('; ') + ' | ' : '"WriteBiz Express" heading; ') + 'tabs: ' + tabs + '; ' + p.readOnly.length + ' Primary Named Insured / Agency Code field(s) read-only. PolicyCenter WBX flag step not checked here (see TC1).', shot(ev, 'main', 'policy-details')); } },
   { re: /"WriteBiz Express" is displayed as the page header .*Businessowners tab/i, fn: ev => has(txt(ev, 'main', 'businessowners'), /WriteBiz\s*Express/) ? R('PASS', 'Header shown', shot(ev, 'main', 'businessowners')) : R('FAIL', 'Header not found', shot(ev, 'main', 'businessowners')) },
@@ -109,10 +119,13 @@ const RULES = [
   { re: /“To the best of my knowledge, information, and belief/i, fn: ev => { const f = field(ev, 'main', 'risk-details', 'btn_Yes'), n = field(ev, 'main', 'risk-details', 'btn_No');
       if (!f) return R('FAIL', 'Question not found', shot(ev, 'main', 'risk-details'));
       return !f.value && !(n && n.value) ? R('PASS', 'Shown at the end of Risk Details, required (*), not defaulted', shot(ev, 'main', 'risk-details')) : R('FAIL', 'Question is pre-answered', shot(ev, 'main', 'risk-details')); } },
-  { re: /Quoting is initiated by clicking “Next” from the Risk Details/i, fn: ev => quoteGate(ev) || R('PARTIAL', 'Rate Quote from Risk Details landed on the Review Summary tab (quote ' + (ev.main.quoteNumber || '?') + '); left-navigation Rate not used', shot(ev, 'main', 'review')) },
+  { re: /Quoting is initiated by clicking “Next” from the Risk Details/i, fn: ev => quoteGate(ev) || (() => { const n = ev.buildingcov && ev.buildingcov.navRate;
+      const first = 'Rate Quote from Risk Details reached the Review Summary tab (quote ' + (ev.main.quoteNumber || '?') + ')';
+      if (!n || n.error || !n.shown) return R('PARTIAL', first + '; left-navigation Rate ' + (n ? (n.error ? 'not run: ' + n.error : 'tab not found') : 'not run'), shot(ev, 'main', 'review'));
+      return R(n.quoted ? 'PASS' : 'FAIL', first + '; left-navigation Rate ' + (n.quoted ? 'also quoted (Review reached)' : 'did not quote: stayed on ' + n.page + (n.messages.length ? ' - ' + n.messages.join(' / ').slice(0, 200) : '')), shot(ev, 'buildingcov', 'nav-rate') || shot(ev, 'main', 'review')); })() },
   { re: /"WriteBiz Express" is displayed as the page header .*Review tab/i, fn: ev => quoteGate(ev) || (has(txt(ev, 'main', 'review-summary'), /WriteBiz\s*Express/) ? R('PASS', 'Header shown', shot(ev, 'main', 'review-summary')) : R('FAIL', 'Header not found', shot(ev, 'main', 'review-summary'))) },
   { re: /policy details are displayed under Insured\/Policy Summary/i, fn: ev => quoteGate(ev) || (() => { const t = txt(ev, 'main', 'review-summary'); if (!/Insured\/Policy Summary/.test(t)) return R('FAIL', 'Insured/Policy Summary section not found', shot(ev, 'main', 'review-summary'));
-      const bc = ((ev.main['review-summary'] || {}).fields || []).find(f => /Base Company/i.test(f.label || f.id)); const bcText = /Base Company/i.test(t);
+      const bc = ((ev.main['review-summary'] || {}).fields || []).find(f => /Base Company/i.test(f.label || f.id)); const bcText = /Base Company|\nCompany\s*\n/i.test(t);
       const bcLocked = bc ? !!(bc.disabled || bc.readonly) : bcText; const tier = /Pricing Tier/i.test(t);
       const bad = [tier && 'Pricing Tier section still shown', !bcText && !bc && 'Base Company not shown', bc && !bcLocked && 'Base Company is editable'].filter(Boolean);
       return R(bad.length ? 'FAIL' : 'PASS', bad.length ? bad.join('; ') : `Insured/Policy Summary shown; Base Company ${bc ? 'field read-only (' + bc.value + ')' : 'shown as text (not editable)'}; no Pricing Tier section`, shot(ev, 'main', 'review-summary')); })() },
@@ -148,7 +161,8 @@ const RULES = [
       const dis = /disabled|inactive|grey|gray/i.test(n.cls || '') || n.disabledAttr || n.pointer === 'none' || Number(n.opacity) < 1;
       return R(dis && p.readOnly ? 'PASS' : 'FAIL', `Rate tab: class="${n.cls || ''}", pointer-events=${n.pointer}, opacity=${n.opacity}, color=${n.color}; "Read-Only" text ${p.readOnly ? 'shown' : 'not found'}`, shot(ev, 'main', 'review-state')); })() },
   { re: /Credit Slider and Next Steps/i, fn: ev => quoteGate(ev) || (() => { const p = pr(ev, 'main', 'review'); if (!p || p.error) return R('BLOCKED', 'Review probe: ' + ((p && p.error) || 'not run'));
-      if (!p.creditSlider) return R(p.nextSteps ? 'FAIL' : 'FAIL', `Credit slider not shown (premium ${p.premium}${p.promptPayerNotEligible ? ', minimum-premium policy' : ''}); Next Steps ${p.nextSteps ? 'shown' : 'missing'}`, shot(ev, 'main', 'review-state'));
+      if (!p.creditSlider && p.promptPayerNotEligible) return R('BLOCKED', `Quote ${p.premium} is a minimum-premium policy - WriteBiz does not offer the credit slider for it; needs a larger risk`, shot(ev, 'main', 'review-state'));
+      if (!p.creditSlider) return R('FAIL', `Credit slider not shown (premium ${p.premium}${p.promptPayerNotEligible ? ', minimum-premium policy' : ''}); Next Steps ${p.nextSteps ? 'shown' : 'missing'}`, shot(ev, 'main', 'review-state'));
       return p.premiumAfterSlide && p.premiumAfterSlide !== p.premium ? R('PASS', `Slider moved: premium ${p.premium} -> ${p.premiumAfterSlide}; Next Steps shown`, shot(ev, 'main', 'review-state')) : R('FAIL', `Slider shown but premium did not change (${p.premium} -> ${p.premiumAfterSlide})`, shot(ev, 'main', 'review-state')); })() },
   { re: /second premium below to Annual Premium value on review page when Prompt Payer/i, fn: ev => quoteGate(ev) || (() => { const p = pr(ev, 'main', 'review'); if (!p || p.error) return R('BLOCKED', 'Review probe not run');
       if (p.promptPayerNotEligible) return R('NOT_AUTOMATED', `This quote (${p.premium}) is under the Prompt Payer minimum premium - needs a higher-premium risk`, shot(ev, 'main', 'review-state'));
@@ -167,9 +181,9 @@ const RULES = [
   { re: /No Documents Available” message is displayed if No documents/i, fn: () => R('NOT_AUTOMATED', 'Needs DocRepo to return no documents (cannot be forced from the portal)') },
   { re: /lands on the “Review cart” page and submission is displayed under Submit Quote\(s\) For Approval/i, fn: ev => issueRule(ev, /Review Cart|Submit.*Approval/i, 'Review Cart opened and the quote was listed under Submit Quote(s) For Approval') },
   { re: /submit the quote for approval from review cart/i, fn: ev => issueRule(ev, /Approv/i, 'Quote submitted for approval from Review Cart') },
-  { re: /submit for issuance and issue the submission/i, fn: ev => { const i = ev.main && ev.main.issue; if (!i) return quoteGate(ev) || R('NOT_AUTOMATED', 'Issuance not run (WBX_ISSUE=0)');
+  { re: /submit for issuance and issue the submission/i, fn: ev => { const i = ev.main && ev.main.issue; if (!i) return quoteGate(ev) || R('NOT_AUTOMATED', 'Issuance not run (WBX_ISSUE=0)'); const sg = stuckGate(ev); if (sg) return sg;
       return i.policyNumber ? R('PASS', 'Issued: policy ' + i.policyNumber, shot(ev, 'main', 'after-issue')) : R('FAIL', 'Issuance failed: ' + (i.error || 'no policy number'), shot(ev, 'main', 'after-issue')); } },
-  { re: /submission is created, quoted, submitted and issued on WB and all data entered on WB correctly mapped/i, fn: ev => { const i = ev.main && ev.main.issue; if (!i) return quoteGate(ev) || R('NOT_AUTOMATED', 'Issuance not run');
+  { re: /submission is created, quoted, submitted and issued on WB and all data entered on WB correctly mapped/i, fn: ev => { const i = ev.main && ev.main.issue; if (!i) return quoteGate(ev) || R('NOT_AUTOMATED', 'Issuance not run'); const sg = stuckGate(ev); if (sg) return sg;
       return i.policyNumber ? R('PARTIAL', 'Created, quoted, submitted and issued on WB (policy ' + i.policyNumber + '). PolicyCenter field mapping and the named PC transactions (change/cancel/reinstate/renewal) not automated.', shot(ev, 'main', 'after-issue')) : R('FAIL', 'Issuance failed: ' + (i.error || 'no policy number'), shot(ev, 'main', 'after-issue')); } },
   { re: /validation message on Policy Details page when Policy Term/i, fn: ev => { const p = pr(ev, 'location', 'policyTerm'); if (!p || p.error) return R('BLOCKED', 'Policy term probe: ' + ((p && p.error) || 'not run'));
       if (p.shown === false) return R('FAIL', 'Effective/expiration date fields not found on Policy Details');
@@ -230,7 +244,8 @@ function listedItems(c, state = 'PA') {
       for (let p of parts) {
         p = p.replace(/\s*\([^)]*\)\s*$/, '').trim();
         if (!p || p.endsWith('*') || p.length > 110) continue;
-        if (STATES.test(p) && !/Pennsylvania/i.test(p)) continue;
+        const home = { PA: /Pennsylvania/i, DE: /Delaware/i, WI: /Wisconsin/i, MI: /Michigan/i, MD: /Maryland/i, OH: /Ohio/i }[String(process.env.TEST_STATE || state || 'PA').toUpperCase()] || /Pennsylvania/i;
+        if ((STATES.test(p) || /Pennsylvania/i.test(p)) && !home.test(p)) continue;
         out.push(p);
       }
     }
@@ -246,7 +261,15 @@ function genericList(c, ev) {
   const hay = sing(ev.main[pg].text || '');
   const miss = items.filter(i => !hay.includes(sing(i)));
   return miss.length ? R('FAIL', `${items.length - miss.length}/${items.length} listed coverages shown on ${pg}. Missing: ${miss.join('; ')}`, shot(ev, 'main', pg))
-    : R('PARTIAL', `All ${items.length} listed coverages shown on ${pg} (${items.join('; ').slice(0, 300)}). Card buttons (collapse/add/delete), schedule-item popups and PolicyCenter sync not verified.`, shot(ev, 'main', pg));
+    : (() => {
+      const cd = (ev.buildingcov && ev.buildingcov.probes && ev.buildingcov.probes.cards) || null;
+      const listed = `All ${items.length} listed coverages shown on ${pg} (${items.join('; ').slice(0, 300)})`;
+      if (!cd || cd.error) return R('PARTIAL', listed + '. Card buttons not exercised' + (cd && cd.error ? ' (' + cd.error + ')' : '') + '; PolicyCenter sync not checked.', shot(ev, 'main', pg));
+      const c = cd.collapse || {}, a = cd.add || {}, rm = cd.remove || {};
+      const bad = [c.works === false && `collapse/expand on "${c.card}" did not toggle`, a.found === false && 'no addable coverage card found', a.coverage && a.added === false && `adding ${a.label || a.coverage} did not select it`, a.coverage && rm.removed === false && `removing ${a.label || a.coverage} did not deselect it`].filter(Boolean);
+      const done = `collapse/expand ${c.works ? 'works' : 'unclear'}; added ${a.label || a.coverage || '-'}${a.popup ? ' (popup filled + saved)' : ''} and removed it`;
+      return R(bad.length ? 'FAIL' : 'PARTIAL', listed + '. ' + (bad.length ? bad.join('; ') : done) + '. PolicyCenter sync not checked (submission does not reach issuance).', shot(ev, 'buildingcov', 'card-added') || shot(ev, 'main', pg));
+    })();
 }
 
 // Coverage-term defaults: "Term – defaulted to Value" pairs. On WriteBiz each dropdown renders its options and then the

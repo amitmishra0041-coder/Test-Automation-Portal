@@ -18,7 +18,7 @@ const P = require('./helpers/wbx/wbxProbes');
 const { submitPolicyForApproval } = require('./helpers/SFA_SFI_Workflow');
 
 const OUT = path.join(__dirname, 'runtime-data', 'wbx');
-const ALL = ['main', 'decline', 'cpp', 'other', 'location', 'building', 'buildingcov'];
+const ALL = ['main', 'decline', 'fatal', 'cpp', 'other', 'location', 'building', 'buildingcov'];
 
 test('WB Express cases', async ({ page: basePage }) => {
   test.setTimeout(4 * 60 * 60 * 1000);
@@ -138,6 +138,26 @@ test('WB Express cases', async ({ page: basePage }) => {
     ev.decline = { fatalAnswer: 'Fraud, Bribery, Arson = Yes' };
     await createAccount(page, t, ev, 'decline', { writeBizUrl, state, naics: g.naics, answers: [['Fraud, Bribery, Arson', 'Yes'], ...g.answers], log });
     ev.decline.fatalAnswer = 'Fraud, Bribery, Arson = Yes';
+    // TC2: after a decline the Client Summary must not offer "Add New Quote"
+    ev.decline.addNewQuoteShown = await page.getByRole('button', { name: /Add New Quote/i }).filter({ visible: true }).count().catch(() => null);
+    ev.decline.addNewQuotePage = page.url();
+  });
+
+  // TC2 "verify the fatal response for all the mentioned account questions": one account per group question, that
+  // question flipped to its fatal answer (Yes<->No), every other answer non-fatal. Each must decline.
+  await scenario('fatal', async (page, t) => {
+    ev.fatal = { tried: [] };
+    const flips = g.answers.filter(([q, a]) => /^(Yes|No)$/i.test(a) && g.groupQuestions.includes(q));
+    for (const [q, a] of flips) {
+      const fatal = /^yes$/i.test(a) ? 'No' : 'Yes'; const k = 'fatal_' + q.replace(/\W+/g, '_').slice(0, 30);
+      ev[k] = {};
+      try {
+        await page.context().clearCookies().catch(() => {});
+        await createAccount(page, t, ev, k, { writeBizUrl, state, naics: g.naics, answers: [[q, fatal], ...g.answers.filter(x => x[0] !== q)], log });
+        ev.fatal.tried.push({ question: q, answer: fatal, declined: !!ev[k].declined, page: ev[k].landingPage || null });
+      } catch (e) { ev.fatal.tried.push({ question: q, answer: fatal, error: e.message.split(String.fromCharCode(10))[0] }); }
+      delete ev[k];
+    }
   });
 
   await scenario('cpp', async (page, t) => {
@@ -173,9 +193,21 @@ test('WB Express cases', async ({ page: basePage }) => {
     if (!(await toRiskDetails(page, t, 'buildingcov'))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
     ev.buildingcov.risk = await fillRiskDetails(page, { log });
     await t.snap('buildingcov', 'risk-details');
+    await P.coverageCards(page, t, ev, 'buildingcov');
     await P.mortgagee(page, t, ev, 'buildingcov');
     await P.bppMinimum(page, t, ev, 'buildingcov');
     await P.addressVerify(page, t, ev, 'buildingcov');
+    // TC54 second path: quote from the left-hand "Rate" tab instead of Rate Quote / Next
+    ev.buildingcov.navRate = await (async () => {
+      await t.dismiss(); await fillRiskDetails(page, { log }).catch(() => {});
+      const nav = page.locator('a, li').filter({ hasText: /^\s*Rate\s*$/ }).filter({ visible: true }).first();
+      if (!(await nav.isVisible().catch(() => false))) return { shown: false };
+      await nav.click().catch(() => {});
+      await page.waitForURL(/LOBReview/i, { timeout: 120000 }).catch(() => {});
+      const ok = /LOBReview/i.test(page.url()); if (!ok) await t.dismiss();
+      await t.snap('buildingcov', 'nav-rate');
+      return { shown: true, quoted: ok, page: page.url().replace(/.*p=([^&]+).*/, '$1'), messages: t.attention.slice(-2) };
+    })().catch(e => ({ error: e.message.split(String.fromCharCode(10))[0] }));
   });
 
   // Judge every case in this group's workbook

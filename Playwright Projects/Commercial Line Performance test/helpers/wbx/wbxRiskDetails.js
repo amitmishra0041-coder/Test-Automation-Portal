@@ -32,7 +32,8 @@ async function setNumber(page, id, value) {
 async function fillRiskDetails(page, { log = console.log, bpp = '25000', classIndex = 0 } = {}) {
   const out = {};
   out.territory = await page.locator('#ddlLocationTerritory').inputValue().catch(() => '');
-  if (!out.territory && process.env.WBX_FIX_ADDRESS !== '0') {
+  // the fallback address is a PA one - other states need WBX_ADDRESS set to an address in that state
+  if (!out.territory && process.env.WBX_FIX_ADDRESS !== '0' && (process.env.WBX_ADDRESS || String(process.env.TEST_STATE || 'PA').toUpperCase() === 'PA')) {
     // Observed in TEST: some generated addresses (e.g. 687 Main St, Harrisburg 17101) return no territory, leaving
     // "Territory Code is required." with an uneditable field. Re-key a known-good address and verify it.
     const addr = (process.env.WBX_ADDRESS || '845 Main St|Mechanicsburg|17055').split('|');

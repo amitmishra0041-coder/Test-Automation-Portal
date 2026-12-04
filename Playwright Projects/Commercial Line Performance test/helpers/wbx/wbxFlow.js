@@ -169,13 +169,14 @@ async function probePopup(page, t, ev, key, buttonId, label, { ok = false } = {}
     await page.waitForTimeout(8000); await t.dismiss();
     const d = await t.snap(key, label.replace(/\s+/g, '-') + '-after-ok');
     // values carried into the standard BOP submission: look for the Risk Details values anywhere on the standard pages
-    const vals = [...new Set(Object.values(before).filter(v => v.length > 2 && !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)))];
+    // compare real entries only: skip dates, short codes (territory 716, the BPP probe's 500) and "1: <address>" picker labels
+    const vals = [...new Set(Object.values(before).filter(v => v.length > 3 && !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v) && !/^\d+:\s/.test(v) && !/^[\d,]{1,4}$/.test(v)))];
     let hay = Object.values(await require('./wbxPageChecks').captureValues(page)).join(' | ') + ' ' + await page.locator('body').innerText().catch(() => '');
     for (const tab of ['Locations', 'Buildings', 'Location', 'Building']) {
       const l = page.locator('a').filter({ hasText: new RegExp('^\\s*' + tab + '\\s*$') }).filter({ visible: true }).first();
       if (await l.isVisible().catch(() => false)) { await l.click().catch(() => {}); await page.waitForTimeout(5000); await t.dismiss(); hay += ' ' + Object.values(await require('./wbxPageChecks').captureValues(page)).join(' | ') + ' ' + await page.locator('body').innerText().catch(() => ''); await t.snap(key, label.replace(/\s+/g, '-') + '-standard-' + tab); break; }
     }
-    res.carried = { checked: vals.length, missing: vals.filter(v => !hay.includes(v)).slice(0, 15) };
+    const H = hay.toLowerCase().replace(/\s+/g, ' '); res.carried = { checked: vals.length, missing: vals.filter(v => !H.includes(v.toLowerCase().replace(/\s+/g, ' '))).slice(0, 15) };
     res.afterOkPage = pageName(page); res.convertedToStandard = !/CLBOPLite/i.test(page.url()) && /CLBOP/i.test(page.url()); res.afterOkHeadings = (d.headings || []).slice(0, 8);
   }
   ev[key][label] = res;

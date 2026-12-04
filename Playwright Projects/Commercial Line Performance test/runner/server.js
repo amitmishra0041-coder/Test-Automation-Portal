@@ -391,7 +391,8 @@ const CA_REFRESH_LOB = { BUSINESS_AUTO: { label: 'Business Auto' }, AUTO_DEALERS
 // "WB Express" project (ABP-1814/1817/1820/1823/1824): one job per WBX group runs WBX_Cases.test.js - every test case of
 // that group's QA workbook judged and written to a Word result document (runtime-data/wbx). Groups: helpers/wbx/wbxGroups.js.
 const WBX_GROUPS = Object.fromEntries(Object.entries(require(path.join(POLICY_DIR, 'helpers', 'wbx', 'wbxGroups.js')).GROUPS).map(([k, g]) => [k, { label: `${g.label} (${g.story})` }]));
-const WBX_STATES = ['PA'];
+// same states as the standard Policy suite (WB Express is offered wherever BOP is written)
+const WBX_STATES = POLICY_STATES;
 const POLICY_PROJECTS = {
   REGRESSION: { label: 'Regression' },
   CA_REFRESH: { label: 'CA Refresh' },
@@ -846,6 +847,25 @@ app.get('/api/wbx/runs', (req, res) => {
     } catch (e) { /* no history yet */ }
     runs.sort((a, b) => String(b.time).localeCompare(String(a.time)));
     res.json({ runs });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Latest case-by-case status per WB Express group (newest results.json for the env/state), for the WB status board.
+app.get('/api/wbx/status', (req, res) => {
+  try {
+    const env = String(req.query.env || 'test').toLowerCase(); const state = String(req.query.state || '').toUpperCase();
+    let dirs = []; try { dirs = fs.readdirSync(WBX_DIR).filter(d => fs.existsSync(path.join(WBX_DIR, d, 'results.json'))).sort().reverse(); } catch (e) { /* none yet */ }
+    const groups = [];
+    for (const key of Object.keys(WBX_GROUPS)) {
+      const hit = dirs.filter(d => d.startsWith(key + '_' + env + '_')).map(d => { try { return { d, r: JSON.parse(fs.readFileSync(path.join(WBX_DIR, d, 'results.json'), 'utf8')) }; } catch (e) { return null; } })
+        .filter(x => x && (!state || String(x.r.state || '').toUpperCase() === state))
+        .sort((a, b) => String(b.r.executedAt || b.d).localeCompare(String(a.r.executedAt || a.d)))[0];
+      if (!hit) { groups.push({ group: key, label: WBX_GROUPS[key].label, run: null }); continue; }
+      const cases = (hit.r.results || []).map(c => ({ tc: c.tc, section: c.section, name: c.name, status: c.status, detail: c.detail }));
+      const counts = {}; for (const c of cases) counts[c.status] = (counts[c.status] || 0) + 1;
+      groups.push({ group: key, label: WBX_GROUPS[key].label, run: { folder: hit.d, state: hit.r.state, env: hit.r.env, executedAt: hit.r.executedAt, counts, cases, submissions: hit.r.submissions || [], observations: (hit.r.observations || []).slice(0, 30) } });
+    }
+    res.json({ env, state: state || null, groups });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

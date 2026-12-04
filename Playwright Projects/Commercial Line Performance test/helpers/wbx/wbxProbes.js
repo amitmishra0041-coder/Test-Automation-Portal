@@ -56,8 +56,12 @@ async function bppMinimum(page, t, ev, key, name = 'bppMinimum') {
     const f = page.locator('#' + id);
     if (!(await f.isVisible().catch(() => false))) return { shown: false };
     const before = await f.inputValue().catch(() => '');
-    await f.click({ clickCount: 3 }); await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace');
-    for (const ch of '500') { await page.keyboard.press(ch); await page.waitForTimeout(40); }
+    // a WriteBiz dialog (e.g. the Service Line warning) can still cover the field - close it, then click with a short timeout
+    await t.dismiss(); await f.scrollIntoViewIfNeeded().catch(() => {});
+    const clicked = await f.click({ clickCount: 3, timeout: 10000 }).then(() => true).catch(() => f.click({ clickCount: 3, force: true, timeout: 5000 }).then(() => true).catch(() => false));
+    if (!clicked) { await f.fill('500').catch(() => {}); } else {
+    await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace');
+    for (const ch of '500') { await page.keyboard.press(ch); await page.waitForTimeout(40); } }
     await page.keyboard.press('Tab'); await page.waitForTimeout(1500);
     const onBlur = await pageMessages(page);
     const urlBefore = page.url();
@@ -70,7 +74,7 @@ async function bppMinimum(page, t, ev, key, name = 'bppMinimum') {
     const all = norm(onBlur.concat(msgs).join(' | '));
     const r = { shown: true, defaulted: before, entered: '500', message: (all.match(/[^|]*minimum Business Personal Property[^|]*/i) || [''])[0].trim(), allMessages: all.slice(0, 600), stayed, leftTo: stayed ? null : page.url() };
     // restore a valid limit for the rest of the flow
-    if (stayed) { await f.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace'); await setNumber(page, id, '25000'); }
+    if (stayed) { await t.dismiss(); await f.click({ clickCount: 3, force: true, timeout: 10000 }).catch(() => {}); await page.keyboard.press('Control+A'); await page.keyboard.press('Backspace'); await setNumber(page, id, '25000'); }
     return r;
   });
 }
@@ -101,15 +105,29 @@ async function reviewState(page, t, ev, key) {
     const slider = await page.locator('input[type=range], .slider, [class*=slider], [id*=Slider], [id*=slider]').filter({ visible: true }).count();
     const r = { rateNav: nav, readOnly: /read[- ]only/i.test(text), creditSlider: slider > 0, nextSteps: /Next Steps/.test(text),
       promptPayerNotEligible: /not eligible for the Prompt Payer Discount due to minimum premium guidelines/i.test(text),
-      promptPayerLabel: /Premium if Prompt Payer Discount applies/i.test(text), premium: (text.match(/Term Premium\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null };
+      promptPayerLabel: /Premium if Prompt Payer Discount applies/i.test(text), premium: (text.match(/(?:Term|Annual|Total) Premium\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null };
     if (r.promptPayerLabel) {
       const lbl = page.getByText(/Premium if Prompt Payer Discount applies/i).first();
       await lbl.hover().catch(() => {}); await page.waitForTimeout(800);
       r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await lbl.getAttribute('title').catch(() => null);
+      if (!r.promptPayerTooltip) { // the tooltip hangs off the info icon beside the label
+        const icon = page.locator('xpath=//*[contains(normalize-space(.),"Premium if Prompt Payer Discount applies")]/following::*[self::i or @data-toggle="tooltip" or @title][1]').first();
+        await icon.hover().catch(() => {}); await page.waitForTimeout(900);
+        r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await icon.evaluate(e => e.getAttribute('data-original-title') || e.getAttribute('title') || e.getAttribute('data-content')).catch(() => null);
+      }
       r.secondPremium = (text.match(/Premium if Prompt Payer Discount applies\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null;
     }
     if (r.creditSlider) {
       const s = page.locator('input[type=range]').filter({ visible: true }).first();
+      if (!(await s.count())) { // custom slider: drag its handle left
+        const h = page.locator('.slider-handle, .ui-slider-handle, .noUi-handle, [role=slider]').filter({ visible: true }).first();
+        const b = await h.boundingBox().catch(() => null);
+        if (b) {
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x - 120, b.y + b.height / 2, { steps: 8 }); await page.mouse.up();
+          await page.waitForTimeout(8000); await t.dismiss();
+          r.premiumAfterSlide = ((await page.locator('body').innerText()).match(/(?:Term|Annual|Total) Premium\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null; r.sliderKind = 'handle';
+        }
+      }
       if (await s.count()) {
         await s.focus().catch(() => {}); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
         await page.waitForTimeout(8000); await t.dismiss();
@@ -128,8 +146,12 @@ async function documentsActions(page, t, ev, key) {
     const r = { regenerate: await page.getByText(/Regenerate/i).filter({ visible: true }).count() > 0 };
     const btnState = async () => ({ email: await page.getByRole('button', { name: 'Email Selected' }).isEnabled().catch(() => null), download: await page.getByRole('button', { name: 'Download Selected' }).isEnabled().catch(() => null) });
     r.before = await btnState();
+    // the row checkbox is styled (input hidden behind a label/span) - tick it through the first cell
     const cb = grid.locator('tbody tr input[type=checkbox]').first();
-    if (await cb.isVisible().catch(() => false)) { await cb.check({ force: true }).catch(() => {}); await page.waitForTimeout(800); r.after = await btnState(); await t.snap(key, 'documents-selected'); await cb.uncheck({ force: true }).catch(() => {}); }
+    const cell = grid.locator('tbody tr').first().locator('td').first();
+    if (await cb.count()) { await cb.check({ force: true }).catch(() => cell.click().catch(() => {})); r.checkbox = 'input'; }
+    else if (await cell.isVisible().catch(() => false)) { await cell.locator('label, span, i, div').first().click().catch(() => cell.click().catch(() => {})); r.checkbox = 'cell'; }
+    if (r.checkbox) { await page.waitForTimeout(800); r.after = await btnState(); await t.snap(key, 'documents-selected'); if (r.checkbox === 'input') await cb.uncheck({ force: true }).catch(() => {}); else await cell.click().catch(() => {}); }
     // view icon -> new tab
     const rows = await grid.locator('tbody tr').count().catch(() => 0);
     r.views = [];
@@ -214,10 +236,24 @@ async function mortgagee(page, t, ev, key) {
     const addBldg = page.locator('[title="Add Coverage"][coverageid="BP7StructureBuilding"]');
     let buildingAdded = false;
     if (await addBldg.isVisible().catch(() => false)) { await addBldg.click().catch(() => {}); await page.waitForTimeout(4000); await t.dismiss(); buildingAdded = true; }
+    // Adding Building opens an "Edit Building" modal: Valuation + Percentage Owner Occupied are required, then Save.
+    const bmodal = page.locator('.modal.show').filter({ hasText: /Edit Building/ }).first();
+    let buildingSaved = null;
+    if (await bmodal.isVisible({ timeout: 5000 }).catch(() => false)) {
+      const mlim = bmodal.locator('input[type=text], input:not([type])').filter({ visible: true });
+      const n = await mlim.count();
+      for (let i = 0; i < n; i++) { const el = mlim.nth(i); const lbl = await el.evaluate(e => (e.closest('.row, .form-group, div') || e.parentElement).innerText).catch(() => ''); if (/^\s*Limit/i.test(lbl) && !(await el.inputValue().catch(() => '')).replace(/\D/g, '')) { await el.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.type('250000', { delay: 40 }); await page.keyboard.press('Tab'); } }
+      await bmodal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
+      await page.waitForTimeout(800);
+      await t.snap(key, 'edit-building-filled');
+      await bmodal.getByRole('button', { name: /Save/ }).click().catch(() => {});
+      await page.waitForTimeout(5000); await t.dismiss();
+      buildingSaved = !(await bmodal.isVisible().catch(() => false));
+    }
     const lim = page.locator('input[id*="BldgLimit"], input[id*="BuildingLimit"], input[id*="BP7BuildingLimit"]').filter({ visible: true }).first();
-    if (await lim.isVisible().catch(() => false)) { await lim.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.type('250000', { delay: 40 }); await page.keyboard.press('Tab'); await page.waitForTimeout(2500); }
+    if (!buildingSaved && await lim.isVisible().catch(() => false)) { await lim.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.type('250000', { delay: 40 }); await page.keyboard.press('Tab'); await page.waitForTimeout(2500); }
     const txt = await page.locator('body').innerText();
-    const r = { buildingAdded, section: /Mortgagee (Summary|Name)|^Mortgagees?\s*$/im.test(txt), addNew: await page.getByRole('button', { name: /^\s*Add New\s*$/ }).filter({ visible: true }).count() > 0, addExisting: await page.getByRole('button', { name: /Add Existing/ }).filter({ visible: true }).count() > 0 };
+    const r = { buildingAdded, buildingSaved, section: /Mortgagee (Summary|Name)|^Mortgagees?\s*$/im.test(txt), addNew: await page.getByRole('button', { name: /^\s*Add New\s*$/ }).filter({ visible: true }).count() > 0, addExisting: await page.getByRole('button', { name: /Add Existing/ }).filter({ visible: true }).count() > 0 };
     r.columns = await page.evaluate(() => { const tb = [...document.querySelectorAll('table')].find(x => /Mortgagee/i.test(x.innerText) || /Mortgagee/i.test(x.id)); return tb ? [...tb.querySelectorAll('th')].map(th => th.innerText.trim()) : null; });
     await t.snap(key, 'mortgagee-section');
     if (!r.addNew) return r;
@@ -279,4 +315,50 @@ async function mortgagee(page, t, ev, key) {
   });
 }
 
-module.exports = { flyerLink, filterTabs, bppMinimum, watchSpinner, reviewState, documentsActions, policyTerm, addressVerify, mortgagee, pageMessages };
+
+// TC19/36/42/44/47 coverage cards: collapse/expand a selected card, add an unselected coverage (+), then remove it again.
+async function coverageCards(page, t, ev, key) {
+  return safe(ev, key, 'cards', async () => {
+    const r = {};
+    // collapse / expand: the first selected card (has a visible body) - click its header twice
+    const hdr = page.locator('.card-header, .panel-heading, [data-toggle="collapse"]').filter({ visible: true }).filter({ hasText: /\S/ }).first();
+    const name = (await hdr.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const bodyVisible = () => hdr.evaluate(h => { const c = h.closest('.card, .panel') || h.parentElement; const b = c && c.querySelector('.card-body, .panel-body, .collapse'); return b ? b.offsetHeight > 0 : null; }).catch(() => null);
+    const v0 = await bodyVisible(); await hdr.click().catch(() => {}); await page.waitForTimeout(1200);
+    const v1 = await bodyVisible(); await hdr.click().catch(() => {}); await page.waitForTimeout(1200);
+    const v2 = await bodyVisible();
+    r.collapse = { card: name.slice(0, 60), before: v0, afterClick: v1, afterSecond: v2, works: v0 !== null && v0 !== v1 && v2 === v0 };
+    // add: first "+" Add Coverage icon that is not Building (Building opens the Edit Building popup)
+    const add = page.locator('[title="Add Coverage"]:not([coverageid="BP7StructureBuilding"])').filter({ visible: true }).first();
+    if (await add.isVisible().catch(() => false)) {
+      const cov = await add.getAttribute('coverageid').catch(() => null);
+      const label = await add.evaluate(e => ((e.closest('.card, .panel') || e.parentElement).querySelector('.card-header, .panel-heading, span, a') || {}).innerText || '').catch(() => '');
+      await add.click().catch(() => {}); await page.waitForTimeout(4000);
+      const modal = page.locator('.modal.show').filter({ visible: true }).last();
+      const inModal = await modal.isVisible().catch(() => false);
+      // schedule-item / term popup: fill empty selects + numbers, then Save
+      if (inModal) {
+        await modal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
+        for (const inp of await modal.locator('input[type=text]').filter({ visible: true }).all()) if (!(await inp.inputValue().catch(() => ''))) await inp.fill('1000').catch(() => {});
+        await t.snap(key, 'card-add-popup');
+        await modal.getByRole('button', { name: /Save|OK|Add/ }).first().click().catch(() => {}); await page.waitForTimeout(4000);
+      }
+      await t.dismiss();
+      const removeBtn = page.locator(`[title="Remove Coverage"]${cov ? `[coverageid="${cov}"]` : ''}, [title="Delete Coverage"]${cov ? `[coverageid="${cov}"]` : ''}`).filter({ visible: true }).first();
+      const added = cov ? await page.locator(`[title="Add Coverage"][coverageid="${cov}"]`).filter({ visible: true }).count() === 0 : null;
+      r.add = { coverage: cov, label: String(label).replace(/\s+/g, ' ').trim().slice(0, 60), popup: inModal, added, removeShown: await removeBtn.isVisible().catch(() => false) };
+      await t.snap(key, 'card-added');
+      // remove again (icon, or the popup's "Remove Coverage" button)
+      if (r.add.removeShown) await removeBtn.click().catch(() => {});
+      else { const edit = page.locator(`[title="Edit Coverage"]${cov ? `[coverageid="${cov}"]` : ''}`).filter({ visible: true }).first(); if (await edit.isVisible().catch(() => false)) await edit.click().catch(() => {}); await page.waitForTimeout(2500); await page.locator('.modal.show').getByRole('button', { name: /Remove Coverage/ }).first().click().catch(() => {}); }
+      await page.waitForTimeout(2500);
+      const conf = page.locator('.modal.show').getByRole('button', { name: /^(Yes|OK|Confirm|Remove)$/ }).first(); if (await conf.isVisible().catch(() => false)) { await conf.click().catch(() => {}); await page.waitForTimeout(3000); }
+      await t.dismiss();
+      r.remove = { removed: cov ? await page.locator(`[title="Add Coverage"][coverageid="${cov}"]`).filter({ visible: true }).count() > 0 : null };
+      await t.snap(key, 'card-removed');
+    } else r.add = { found: false };
+    return r;
+  });
+}
+
+module.exports = { coverageCards, flyerLink, filterTabs, bppMinimum, watchSpinner, reviewState, documentsActions, policyTerm, addressVerify, mortgagee, pageMessages };
