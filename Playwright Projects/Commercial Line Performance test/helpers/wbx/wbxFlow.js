@@ -20,6 +20,12 @@ function tools(page, dir, ev, log) {
       if (await head.isVisible().catch(() => false)) {
         const txt = (await head.evaluate(h => (h.closest('.modal') || h.parentElement.parentElement).innerText).catch(() => '')).replace(/\s+/g, ' ').replace(/^Attention\s*/, '').replace(/\s*Close$/, '').trim();
         attention.push(txt); log('WBX ATTENTION: ' + txt.slice(0, 300));
+        // "An error has occurred ... Agency Automation Support": its Close button sends the user to the dashboard
+        // (WriteBiz defect). Hide it instead so the flow can retry on the same page.
+        if (/An error has occurred/i.test(txt)) {
+          await head.evaluate(h => { const m = h.closest('.modal'); if (m) { m.classList.remove('show'); m.style.display = 'none'; } document.querySelectorAll('.modal-backdrop').forEach(b => b.remove()); document.body.classList.remove('modal-open'); }).catch(() => {});
+          await page.waitForTimeout(500); continue;
+        }
         // click the Close button of THIS dialog (a page-wide "Close" hit other elements and left the dialog up)
         const closed = await head.evaluate(h => { const m = h.closest('.modal') || h.closest('[role=dialog]'); if (!m) return false; const b = [...m.querySelectorAll('button, a.btn')].find(x => /Close|OK/i.test(x.innerText || x.title || '')); if (b) { b.click(); return true; } return false; }).catch(() => false);
         if (!closed) await page.keyboard.press('Escape').catch(() => {});
@@ -37,7 +43,7 @@ function tools(page, dir, ev, log) {
     await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(2500);
     return true;
   };
-  return { snap, dismiss, clickBtn, attention };
+  return { snap, dismiss, clickBtn, attention, dir };
 }
 
 // Account creation + account qualification. answers override the group defaults; bopOrCpp: 'BOP' | 'CPP' | 'N/A'.
@@ -145,6 +151,7 @@ async function walkToQuote(page, t, ev, key, { log }) {
 async function probePopup(page, t, ev, key, buttonId, label, { ok = false } = {}) {
   const btn = page.locator('#' + buttonId + ', button:has-text("' + label + '")').filter({ visible: true }).first();
   if (!(await btn.isVisible().catch(() => false))) return (ev[key][label] = { shown: false });
+  const before = await require('./wbxPageChecks').captureValues(page);
   await btn.click().catch(() => {}); await page.waitForTimeout(2000);
   const modal = page.locator('.modal.show, [role=dialog]').filter({ visible: true }).last();
   const text = (await modal.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
@@ -153,11 +160,22 @@ async function probePopup(page, t, ev, key, buttonId, label, { ok = false } = {}
   await modal.getByRole('button', { name: /Cancel/i }).first().click().catch(() => {});
   await page.waitForTimeout(2000);
   res.stayedOnRisk = /CLBOPLiteLocation/i.test(page.url());
+  // data retained after Cancel: every value present before must still be there
+  const afterCancel = await require('./wbxPageChecks').captureValues(page);
+  res.retained = { before: Object.keys(before).length, changed: Object.keys(before).filter(k => afterCancel[k] !== before[k]).map(k => `${k}: "${before[k]}" -> "${afterCancel[k] || ''}"`) };
   if (ok) {
     await btn.click().catch(() => {}); await page.waitForTimeout(2000);
     await page.locator('.modal.show, [role=dialog]').filter({ visible: true }).last().getByRole('button', { name: /^OK$|Ok|Continue|Yes/ }).first().click().catch(() => {});
     await page.waitForTimeout(8000); await t.dismiss();
     const d = await t.snap(key, label.replace(/\s+/g, '-') + '-after-ok');
+    // values carried into the standard BOP submission: look for the Risk Details values anywhere on the standard pages
+    const vals = [...new Set(Object.values(before).filter(v => v.length > 2 && !/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(v)))];
+    let hay = Object.values(await require('./wbxPageChecks').captureValues(page)).join(' | ') + ' ' + await page.locator('body').innerText().catch(() => '');
+    for (const tab of ['Locations', 'Buildings', 'Location', 'Building']) {
+      const l = page.locator('a').filter({ hasText: new RegExp('^\\s*' + tab + '\\s*$') }).filter({ visible: true }).first();
+      if (await l.isVisible().catch(() => false)) { await l.click().catch(() => {}); await page.waitForTimeout(5000); await t.dismiss(); hay += ' ' + Object.values(await require('./wbxPageChecks').captureValues(page)).join(' | ') + ' ' + await page.locator('body').innerText().catch(() => ''); await t.snap(key, label.replace(/\s+/g, '-') + '-standard-' + tab); break; }
+    }
+    res.carried = { checked: vals.length, missing: vals.filter(v => !hay.includes(v)).slice(0, 15) };
     res.afterOkPage = pageName(page); res.convertedToStandard = !/CLBOPLite/i.test(page.url()) && /CLBOP/i.test(page.url()); res.afterOkHeadings = (d.headings || []).slice(0, 8);
   }
   ev[key][label] = res;

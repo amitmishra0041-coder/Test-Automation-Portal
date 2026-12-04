@@ -7,7 +7,7 @@ const WBX_DIR = process.env.WBX_DESIGN_DIR || 'V:\\Amit Int\\WB Express';
 
 const GROUPS = {
   AUTO_SERVICES: {
-    story: 'ABP-1814', label: 'Other Auto Services', naics: '811111', naicsPattern: '8111**', businessType: 'Auto Services', classPrefer: 'Repair',
+    story: 'ABP-1814', label: 'Other Auto Services', naics: '811121', naicsPattern: '8111**', businessType: 'Auto Services', classPrefer: 'Body Shops',
     workbook: path.join(WBX_DIR, 'ABP-1814_WBExpress - Other Auto Services - Test Design.xlsx'),
     groupQuestions: [], answers: [],
   },

@@ -29,7 +29,7 @@ async function setNumber(page, id, value) {
   return true;
 }
 
-async function fillRiskDetails(page, { log = console.log, bpp = '25000' } = {}) {
+async function fillRiskDetails(page, { log = console.log, bpp = '25000', classIndex = 0 } = {}) {
   const out = {};
   out.territory = await page.locator('#ddlLocationTerritory').inputValue().catch(() => '');
   if (!out.territory && process.env.WBX_FIX_ADDRESS !== '0') {
@@ -65,19 +65,38 @@ async function fillRiskDetails(page, { log = console.log, bpp = '25000' } = {}) 
 
   // Classification: grid lookup, first row (same as the standard BOP Class Details tab)
   const desc = page.locator('#txtClassificationDescriptionValueAutoComplete_input');
-  if (!(await desc.inputValue().catch(() => ''))) {
-    const trig = page.locator('#txtClassificationDescriptionValueAutoComplete_displayAll');
-    if (await trig.isVisible().catch(() => false)) {
-      await trig.click().catch(() => {});
-      const rows = page.locator('#txtClassificationDescriptionValueAutoComplete_resultsTable tbody tr');
-      await rows.first().waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
-      const all = await rows.allInnerTexts().catch(() => []);
-      log('WBX classification options: ' + all.map(t => t.replace(/s+/g, ' ').trim()).join(' || ').slice(0, 1500));
-      const want = process.env.WBX_CLASS ? all.findIndex(t => t.toLowerCase().includes(process.env.WBX_CLASS.toLowerCase())) : 0;
-      const row = rows.nth(Math.max(0, want));
-      if (await row.waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false)) { await row.click(); await page.waitForTimeout(2500); }
+  // After some WriteBiz warnings (e.g. "Service Line Coverage ... removed") the page reloads with the classification
+  // cleared; the grid trigger then sometimes opens nothing, so retry it and fall back to typing into the lookup.
+  const rows = page.locator('#txtClassificationDescriptionValueAutoComplete_resultsTable tbody tr');
+  // classIndex > 0: switch to the n-th option after the preferred one (used when a class cannot be rated)
+  let forced = classIndex > 0;
+  for (let attempt = 0; attempt < 4 && (forced || !(await desc.inputValue().catch(() => ''))); attempt++) {
+    await page.keyboard.press('Escape').catch(() => {});
+    // a filled lookup filters the grid down to the current class - clear it so a switch can see every option
+    if (forced) { await desc.fill('').catch(() => {}); await page.waitForTimeout(500); }
+    if (attempt < 2) {
+      const trig = page.locator('#txtClassificationDescriptionValueAutoComplete_displayAll');
+      await trig.scrollIntoViewIfNeeded().catch(() => {});
+      await trig.click({ force: true }).catch(() => {});
+    } else {
+      await desc.click({ force: true }).catch(() => {});
+      await desc.fill('').catch(() => {});
+      await desc.pressSequentially((process.env.WBX_CLASS || 'a').slice(0, 6), { delay: 120 }).catch(() => {});
     }
+    if (!(await rows.first().waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false))) {
+      log('WBX classification grid empty (attempt ' + (attempt + 1) + ')');
+      // after the "Service Line Coverage ... removed" reload the lookup widget can come back dead - a fresh page load re-initialises it
+      if (attempt === 1 && !out.reloadedForClass) { out.reloadedForClass = true; await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => {}); await page.waitForLoadState('networkidle', { timeout: 20000 }).catch(() => {}); await page.waitForTimeout(3000); attempt = -1; }
+      continue;
+    }
+    const all = await rows.allInnerTexts().catch(() => []);
+    if (attempt === 0) log('WBX classification options: ' + all.map(t => t.replace(/\s+/g, ' ').trim()).join(' || ').slice(0, 1500));
+    const pref = process.env.WBX_CLASS ? Math.max(0, all.findIndex(t => t.toLowerCase().includes(process.env.WBX_CLASS.toLowerCase()))) : 0;
+    const want = (pref + classIndex) % Math.max(1, all.length);
+    await rows.nth(want).click().catch(() => {}); forced = false;
+    await page.waitForTimeout(2500);
   }
+  out.classReselected = !!(await desc.inputValue().catch(() => ''));
   out.classification = await desc.inputValue().catch(() => '');
   out.classCode = await setSelectFirst(page, 'ddlClasificationCode');
   await page.waitForTimeout(800);
@@ -87,6 +106,17 @@ async function fillRiskDetails(page, { log = console.log, bpp = '25000' } = {}) 
   // any other required, still-empty select on the page (Liability Exposure Base, gasoline sales, ...)
   const others = await page.evaluate(() => [...document.querySelectorAll('select')].filter(s => !s.value && !s.disabled && s.id && s.offsetParent !== null || (!s.value && s.id && s.closest('.bootstrap-select') && s.closest('.bootstrap-select').offsetParent !== null)).map(s => s.id)).catch(() => []);
   for (const id of others) if (!/ddlState|ddlEffectiveDate|ddlLOB|ratingstates/i.test(id)) { const v = await setSelectFirst(page, id); if (v) out[id] = v; }
+  // Auto Services: rating demands "Are there any Gasoline sales made at this location?" but the question is never shown.
+  // Look for it anywhere in the DOM (hidden included); if an input exists, answer No and record it.
+  out.gasoline = await page.evaluate(() => {
+    const hits = [...document.querySelectorAll('input, select, textarea, label, span, div')].filter(e => /gasol/i.test((e.id || '') + ' ' + (e.name || '') + ' ' + (e.children.length ? '' : e.textContent || '')));
+    const info = hits.slice(0, 12).map(e => e.tagName + '#' + e.id + '[' + (e.name || '') + '] ' + (e.children.length ? '' : (e.textContent || '').trim().slice(0, 60)));
+    const inp = hits.find(e => e.tagName === 'SELECT') || hits.find(e => e.type === 'radio' && /no|false/i.test(e.value + e.id));
+    let set = null;
+    if (inp && inp.tagName === 'SELECT') { const o = [...inp.options].find(o => /^no$|false/i.test(o.text.trim() + '|' + o.value)); if (o) { inp.value = o.value; inp.dispatchEvent(new Event('change', { bubbles: true })); set = o.text; } }
+    else if (inp) { inp.checked = true; inp.dispatchEvent(new Event('click', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); set = inp.id; }
+    return info.length ? { found: info, set } : null;
+  }).catch(e => ({ error: e.message }));
   // "To the best of my knowledge" - Yes toggle or checkbox
   const yes = page.locator('xpath=//*[contains(normalize-space(.),"To the best of my knowledge")]/following::label[normalize-space(.)="Yes"][1]').first();
   if (await yes.isVisible().catch(() => false)) await yes.click({ force: true }).catch(() => {});

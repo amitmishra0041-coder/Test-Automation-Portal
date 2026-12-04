@@ -13,16 +13,19 @@ const { tools, createAccount, selectBopAndFinish, probePopup, toRiskDetails } = 
 const { fillRiskDetails } = require('./helpers/wbx/wbxRiskDetails');
 const { evaluate } = require('./helpers/wbx/wbxChecks');
 const { writeWbxDoc } = require('./helpers/wbx/wbxReport');
+const PC = require('./helpers/wbx/wbxPageChecks');
+const P = require('./helpers/wbx/wbxProbes');
+const { submitPolicyForApproval } = require('./helpers/SFA_SFI_Workflow');
 
 const OUT = path.join(__dirname, 'runtime-data', 'wbx');
-const ALL = ['main', 'decline', 'cpp', 'other', 'location', 'building'];
+const ALL = ['main', 'decline', 'cpp', 'other', 'location', 'building', 'buildingcov'];
 
 test('WB Express cases', async ({ page: basePage }) => {
   test.setTimeout(4 * 60 * 60 * 1000);
   const groupKey = process.env.WBX_GROUP || 'SELF_STORAGE';
   const g = GROUPS[groupKey]; if (!g) throw new Error('Unknown WBX_GROUP ' + groupKey);
   const env = process.env.TEST_ENV || 'test';
-  const { writeBizUrl } = getEnvUrls(env);
+  const { writeBizUrl, policyCenterUrl } = getEnvUrls(env);
   const state = (process.env.TEST_STATE || 'PA').toUpperCase();
   const scenarios = (process.env.WBX_SCENARIOS || ALL.join(',')).split(',').map(s => s.trim()).filter(Boolean);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
@@ -30,6 +33,17 @@ test('WB Express cases', async ({ page: basePage }) => {
   const ev = {}; const observations = []; const submissions = [];
   const log = m => console.log(m);
   if (!process.env.WBX_CLASS && g.classPrefer) process.env.WBX_CLASS = g.classPrefer;
+  // Dashboard "Attention" notice (Umbrella submission messages) can cover Create Client - close it whenever it blocks.
+  await basePage.addLocatorHandler(basePage.locator('.modal.show').filter({ hasText: /is available for your review|from rating\. Please contact/ }), async m => {
+    await m.locator('button, a.btn').filter({ hasText: /Close|OK/i }).first().click({ force: true }).catch(() => basePage.keyboard.press('Escape'));
+  }, { noWaitAfter: true }).catch(() => {});
+  // Observed on TEST 12/03: the dashboard itself sometimes opens "An error has occurred" right after login, covering
+  // Create Client. Closing it there is safe (Close only returns to the dashboard); inside a submission dismiss() handles it.
+  await basePage.addLocatorHandler(basePage.locator('.modal.show').filter({ hasText: /An error has occurred/ }), async m => {
+    if (!/dashboard|default|home/i.test(basePage.url())) return;
+    log('WBX OBSERVATION: "An error has occurred" dialog on the WriteBiz dashboard after login - closed');
+    await m.locator('button, a.btn').filter({ hasText: /Close|OK/i }).first().click({ force: true }).catch(() => basePage.keyboard.press('Escape'));
+  }, { noWaitAfter: true }).catch(() => {});
 
   async function scenario(key, fn) {
     if (!scenarios.includes(key)) return;
@@ -44,7 +58,7 @@ test('WB Express cases', async ({ page: basePage }) => {
     if (num) submissions.push(`${num[1]} (${key})`);
   }
 
-  await scenario('main', async (page, t) => {
+  const mainFn = async (page, t) => {
     await createAccount(page, t, ev, 'main', { writeBizUrl, state, naics: g.naics, answers: g.answers, log });
     if (ev.main.declined) { ev.main.blocker = 'Account declined with the group answers'; return; }
     await selectBopAndFinish(page, t, ev, 'main', { answers: g.answers, log });
@@ -53,17 +67,30 @@ test('WB Express cases', async ({ page: basePage }) => {
     await (async () => {
       const prior = page.locator('#ddlPriorCarrier');
       await t.snap('main', 'policy-details');
+      await PC.policyDetails(page, t, ev, 'main');
       if (await prior.isVisible().catch(() => false) && !(await prior.inputValue().catch(() => ''))) { const v = await prior.evaluate(el => (Array.from(el.options).find(o => o.value && o.value.trim()) || {}).value); if (v) await prior.selectOption(v); }
       await t.clickBtn('Next'); await t.dismiss();
       await t.snap('main', 'businessowners');
+      await PC.businessowners(page, t, ev, 'main');
+      await P.flyerLink(page, t, ev, 'main');
+      await P.filterTabs(page, t, ev, 'main');
       await t.clickBtn('Next'); await t.dismiss();
       await t.snap('main', 'risk-details');
+      await PC.riskDetails(page, t, ev, 'main');
       await probePopup(page, t, ev, 'main', 'btnAddNewLocation', 'Add New Location');
       await probePopup(page, t, ev, 'main', 'btnAddNewBuilding', 'Add New Building');
-      for (let i = 0; i < 8 && /CLBOPLiteLocation/i.test(page.url()); i++) {
-        ev.main.risk = await fillRiskDetails(page, { log });
+      let classIndex = 0, lastErr = '', sameErr = 0;
+      for (let i = 0; i < 10 && /CLBOPLiteLocation/i.test(page.url()); i++) {
+        // the same rating error twice -> this classification cannot be rated; record it and try the next class in the group
+        const err = (t.attention.slice(-1)[0] || '');
+        if (/^Errors /.test(err) && err === lastErr && ++sameErr >= 1 && classIndex < 4) { observations.push(`Classification "${(ev.main.risk || {}).classification}" could not be rated: ${err.slice(0, 300)} - switched to the next classification`); classIndex++; sameErr = 0; }
+        lastErr = err;
+        ev.main.risk = await fillRiskDetails(page, { log, classIndex: sameErr === 0 && classIndex && err ? classIndex : 0 });
         if (ev.main.risk.addressRekeyed && i === 0) observations.push('Territory Code was empty for the generated account address (uneditable, "Territory Code is required.") - address re-keyed to continue');
+        if (i === 0) { await P.bppMinimum(page, t, ev, 'main'); if (/LOBReview/i.test(page.url())) break; }
+        const spin = P.watchSpinner(page);
         await t.clickBtn('Rate Quote');
+        ev.main.spinner = await Promise.race([spin, page.waitForTimeout(95000).then(() => ({ seen: false }))]);
         // wait for the Review page OR a dialog; never close a dialog before checking where we are
         await page.waitForURL(/LOBReview/i, { timeout: 90000 }).catch(() => {});
         if (/LOBReview/i.test(page.url())) break;
@@ -83,13 +110,29 @@ test('WB Express cases', async ({ page: basePage }) => {
       if (hid) observations.push('Review page opened with "An error has occurred. For assistance, please contact our Agency Automation Support" - its Close button returns to the dashboard (the dialog was hidden by the test to continue)');
       await t.dismiss();
       await t.snap('main', 'review-summary');
-      ev.main.quoteNumber = ((ev.main['review-summary'].text || '').match(/\b(30\d{8})\b/) || [])[1] || null;
+      ev.main.quoteNumber = ((ev.main['review-summary'].text || '').match(/Quote number\s*\n?\s*(30\d{8})/) || (ev.main['review-summary'].text || '').match(/\b(30\d{8})\b/) || [])[1] || null;
+      await P.reviewState(page, t, ev, 'main');
       for (const tab of ['Forms', 'Documents']) {
         const link = page.locator(`a:text-is("${tab}"), a:has-text("${tab}")`).filter({ visible: true }).first();
         if (await link.isVisible().catch(() => false)) { await link.click().catch(() => {}); await page.waitForTimeout(4000); await t.dismiss(); await t.snap('main', tab.toLowerCase()); }
+        if (tab === 'Documents') await P.documentsActions(page, t, ev, 'main');
+      }
+      // Review cart -> Submit for Approval -> (PC approval) -> Submit for Issuance -> Bind and Issue (existing BOP flow)
+      if (process.env.WBX_ISSUE !== '0' && ev.main.quoteNumber) {
+        ev.main.issue = {};
+        try {
+          const policyNumber = await submitPolicyForApproval(page, ev.main.quoteNumber, { policyCenterUrl, trackMilestone: m => { log('MILESTONE ' + m); (ev.main.issue.milestones = ev.main.issue.milestones || []).push(m); } });
+          ev.main.issue.policyNumber = policyNumber || null;
+        } catch (e) { ev.main.issue.error = e.message.split('\n')[0]; log('WBX issue error: ' + ev.main.issue.error); }
+        await t.snap('main', 'after-issue').catch(() => {});
       }
     })();
-  });
+  };
+  for (let a = 1; a <= 2; a++) {
+    await scenario('main', mainFn);
+    if (ev.main && (ev.main.quoted || ev.main.declined || ev.main.wbx === false)) break;
+    if (a === 1) { observations.push('Main scenario retried with a new account after: ' + ((ev.main && (ev.main.blocker || ev.main.error)) || 'not quoted')); delete ev.main; }
+  }
 
   await scenario('decline', async (page, t) => {
     ev.decline = { fatalAnswer: 'Fraud, Bribery, Arson = Yes' };
@@ -114,10 +157,26 @@ test('WB Express cases', async ({ page: basePage }) => {
       await createAccount(page, t, ev, key, { writeBizUrl, state, naics: g.naics, answers: g.answers, log });
       await selectBopAndFinish(page, t, ev, key, { answers: g.answers, log });
       if (!ev[key].wbx) return;
+      if (key === 'location') await P.policyTerm(page, t, ev, key);
       if (!(await toRiskDetails(page, t, key))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
       await probePopup(page, t, ev, key, btnId, label, { ok: true });
     });
   }
+
+  // Building coverage requested: BPP minimum with building (TC46) and the Mortgagee section (TC48-52)
+  await scenario('buildingcov', async (page, t) => {
+    const answers = [['Will building coverage be requested', 'Yes'], ...g.answers.filter(a => !/building coverage be requested|BPP coverage limit/i.test(a[0]))];
+    await createAccount(page, t, ev, 'buildingcov', { writeBizUrl, state, naics: g.naics, answers, log });
+    if (ev.buildingcov.declined) return;
+    await selectBopAndFinish(page, t, ev, 'buildingcov', { answers, log });
+    if (!ev.buildingcov.wbx) return;
+    if (!(await toRiskDetails(page, t, 'buildingcov'))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
+    ev.buildingcov.risk = await fillRiskDetails(page, { log });
+    await t.snap('buildingcov', 'risk-details');
+    await P.mortgagee(page, t, ev, 'buildingcov');
+    await P.bppMinimum(page, t, ev, 'buildingcov');
+    await P.addressVerify(page, t, ev, 'buildingcov');
+  });
 
   // Judge every case in this group's workbook
   const results = CASES[groupKey].cases.map(c => ({ tc: c.tc, section: c.section, name: c.name, ...evaluate(c, ev, g) }));
