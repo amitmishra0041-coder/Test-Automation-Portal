@@ -136,7 +136,7 @@ test('WB Express cases', async ({ page: basePage }) => {
   };
   for (let a = 1; a <= 2; a++) {
     await scenario('main', mainFn);
-    if (ev.main && (ev.main.quoted || ev.main.declined || ev.main.wbx === false)) break;
+    if (ev.main && (ev.main.quoted || ev.main.declined || (ev.main.wbx === false && !/dashboard/i.test(String(ev.main.landingPage || ''))))) break;
     if (a === 1) { observations.push('Main scenario retried with a new account after: ' + ((ev.main && (ev.main.blocker || ev.main.error)) || 'not quoted')); delete ev.main; }
   }
 

@@ -302,6 +302,10 @@ function evaluate(caseObj, ev, g) {
     return R('NOT_AUTOMATED', notAutomatedReason(caseObj.name));
   }
   const sk = scenarioOf(caseObj.name);
+  // main submission never created (WriteBiz sent the account back to the dashboard, both attempts): every main-scenario
+  // screen check has nothing to look at - BLOCKED, not FAIL (TC1/TC4 keep their own landing-page verdict)
+  if (sk === 'main' && ev.main && !ev.main.wbx && !ev.main.declined && /dashboard/i.test(String(ev.main.landingPage || '')) && !/created if the eligibility checks are met|lands on WriteBiz Express Policy Details screen if only one/i.test(caseObj.name))
+    return R('BLOCKED', 'Main WriteBiz Express submission was not created: after account creation WriteBiz returned to the dashboard (' + (ev.main.blocker || ev.main.landingPage) + ')');
   if (ev[sk] && ev[sk].error && !(ev[sk].wbx || ev[sk].declined || ev[sk].productLines)) return R('BLOCKED', `Automation could not complete the ${sk} scenario: ${ev[sk].error}`);
   try { return rule.fn(ev, g, caseObj) || R('NOT_AUTOMATED', 'No result'); } catch (e) { return R('FAIL', 'Check error: ' + e.message); }
 }

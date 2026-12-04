@@ -253,11 +253,11 @@ async function mortgagee(page, t, ev, key) {
     const lim = page.locator('input[id*="BldgLimit"], input[id*="BuildingLimit"], input[id*="BP7BuildingLimit"]').filter({ visible: true }).first();
     if (!buildingSaved && await lim.isVisible().catch(() => false)) { await lim.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.type('250000', { delay: 40 }); await page.keyboard.press('Tab'); await page.waitForTimeout(2500); }
     const txt = await page.locator('body').innerText();
-    const r = { buildingAdded, buildingSaved, section: /Mortgagee (Summary|Name)|^Mortgagees?\s*$/im.test(txt), addNew: await page.getByRole('button', { name: /^\s*Add New\s*$/ }).filter({ visible: true }).count() > 0, addExisting: await page.getByRole('button', { name: /Add Existing/ }).filter({ visible: true }).count() > 0 };
+    const r = { buildingAdded, buildingSaved, section: /Mortgagee (Summary|Name)|^Mortgagees?\s*$/im.test(txt), addNew: await page.locator('#btnMortgagee').filter({ visible: true }).count() > 0, addExisting: await page.getByRole('button', { name: /Add Existing/ }).filter({ visible: true }).count() > 0 };
     r.columns = await page.evaluate(() => { const tb = [...document.querySelectorAll('table')].find(x => /Mortgagee/i.test(x.innerText) || /Mortgagee/i.test(x.id)); return tb ? [...tb.querySelectorAll('th')].map(th => th.innerText.trim()) : null; });
     await t.snap(key, 'mortgagee-section');
     if (!r.addNew) return r;
-    await page.getByRole('button', { name: /^\s*Add New\s*$/ }).filter({ visible: true }).first().click();
+    await page.locator('#btnMortgagee').filter({ visible: true }).first().click();
     await page.waitForTimeout(2500);
     const modal = page.locator('.modal.show').last();
     const mtext = norm(await modal.innerText().catch(() => ''));
