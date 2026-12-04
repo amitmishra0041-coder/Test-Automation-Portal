@@ -832,38 +832,52 @@ app.get('/api/caRefresh/runs', (req, res) => {
 });
 
 // ── WB Express results (Policy tab, project "WB Express"): one history line per group run + its Word result document ──
+// WB Express results live on the team share (every teammate's Runner reads it) and in the local runtime-data/wbx
+// (runs made on this machine). Both are read; the share wins when the same run folder is in both.
 const WBX_DIR = path.join(POLICY_DIR, 'runtime-data', 'wbx');
-app.use('/reports/wbx', express.static(WBX_DIR, {
-  setHeaders: (res, file) => { if (/\.docx$/i.test(file)) res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file)}"`); },
-}));
+const WBX_SHARE_DIR = process.env.WBX_SHARE_DIR || 'V:/Amit Int/WB Express/results';
+const wbxDirs = () => [WBX_SHARE_DIR, WBX_DIR].filter(d => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } });
+const wbxStatic = { setHeaders: (res, file) => { if (/\.docx$/i.test(file)) res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file)}"`); } };
+app.use('/reports/wbx', express.static(WBX_SHARE_DIR, wbxStatic), express.static(WBX_DIR, wbxStatic));
 app.get('/api/wbx/runs', (req, res) => {
   try {
-    const runs = [];
-    try {
-      for (const line of fs.readFileSync(path.join(WBX_DIR, 'history.jsonl'), 'utf8').split(String.fromCharCode(10))) {
-        if (!line.trim()) continue;
-        try { runs.push(JSON.parse(line)); } catch (e) { /* skip a damaged line */ }
-      }
-    } catch (e) { /* no history yet */ }
+    const runs = [], seen = new Set();
+    for (const d of wbxDirs()) {
+      let lines = []; try { lines = fs.readFileSync(path.join(d, 'history.jsonl'), 'utf8').split(String.fromCharCode(10)); } catch (e) { /* no history */ }
+      for (const line of lines) { if (!line.trim()) continue; try { const r = JSON.parse(line); const k = r.doc || r.time; if (!seen.has(k)) { seen.add(k); runs.push(r); } } catch (e) { /* skip */ } }
+    }
     runs.sort((a, b) => String(b.time).localeCompare(String(a.time)));
     res.json({ runs });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
-// Latest case-by-case status per WB Express group (newest results.json for the env/state), for the WB status board.
+// Latest case-by-case status per WB Express group (newest results.json for the env/state) + that group's run list.
 app.get('/api/wbx/status', (req, res) => {
   try {
     const env = String(req.query.env || 'test').toLowerCase(); const state = String(req.query.state || '').toUpperCase();
-    let dirs = []; try { dirs = fs.readdirSync(WBX_DIR).filter(d => fs.existsSync(path.join(WBX_DIR, d, 'results.json'))).sort().reverse(); } catch (e) { /* none yet */ }
+    const all = new Map();
+    for (const base of wbxDirs()) {
+      let ds = []; try { ds = fs.readdirSync(base); } catch (e) { /* none */ }
+      for (const d of ds) {
+        if (all.has(d)) continue; const f = path.join(base, d, 'results.json');
+        if (!fs.existsSync(f)) continue;
+        try { const r = JSON.parse(fs.readFileSync(f, 'utf8')); all.set(d, { d, r, t: r.time || new Date(r.executedAt || 0).toISOString() }); } catch (e) { /* damaged */ }
+      }
+    }
     const groups = [];
     for (const key of Object.keys(WBX_GROUPS)) {
-      const hit = dirs.filter(d => d.startsWith(key + '_' + env + '_')).map(d => { try { return { d, r: JSON.parse(fs.readFileSync(path.join(WBX_DIR, d, 'results.json'), 'utf8')) }; } catch (e) { return null; } })
-        .filter(x => x && (!state || String(x.r.state || '').toUpperCase() === state))
-        .sort((a, b) => String(b.r.executedAt || b.d).localeCompare(String(a.r.executedAt || a.d)))[0];
-      if (!hit) { groups.push({ group: key, label: WBX_GROUPS[key].label, run: null }); continue; }
-      const cases = (hit.r.results || []).map(c => ({ tc: c.tc, section: c.section, name: c.name, status: c.status, detail: c.detail }));
+      const runs = [...all.values()].filter(x => x.d.startsWith(key + '_' + env + '_') && (!state || String(x.r.state || '').toUpperCase() === state))
+        // a run where most cases are NOT_AUTOMATED is a partial (single-scenario) run - only show complete runs
+        // complete runs only: written with a Word document, every scenario run (WBX_SCENARIOS subsets are probes)
+        .filter(x => x.r.doc && (!x.r.scenarios || ['main', 'decline', 'cpp', 'other', 'location', 'building', 'buildingcov'].every(s => x.r.scenarios.includes(s))))
+        .sort((a, b) => String(b.t).localeCompare(String(a.t)));
+      const hit = runs[0];
+      if (!hit) { groups.push({ group: key, label: WBX_GROUPS[key].label, run: null, history: [] }); continue; }
+      const cases = (hit.r.results || []).map(c => ({ tc: c.tc, section: c.section, name: c.name, status: c.status, detail: c.detail, evidence: c.evidence && !/^[A-Za-z]:|^\//.test(c.evidence) ? `/reports/wbx/${encodeURIComponent(hit.d)}/${c.evidence.split('/').map(encodeURIComponent).join('/')}` : null }));
       const counts = {}; for (const c of cases) counts[c.status] = (counts[c.status] || 0) + 1;
-      groups.push({ group: key, label: WBX_GROUPS[key].label, run: { folder: hit.d, state: hit.r.state, env: hit.r.env, executedAt: hit.r.executedAt, counts, cases, submissions: hit.r.submissions || [], observations: (hit.r.observations || []).slice(0, 30) } });
+      groups.push({ group: key, label: WBX_GROUPS[key].label,
+        run: { folder: hit.d, state: hit.r.state, env: hit.r.env, time: hit.t, counts, cases, doc: hit.r.doc ? '/reports/wbx/' + encodeURIComponent(hit.r.doc) : null, submissions: hit.r.submissions || [], observations: (hit.r.observations || []).slice(0, 40) },
+        history: runs.slice(0, 10).map(x => { const c = {}; for (const k of x.r.results || []) c[k.status] = (c[k.status] || 0) + 1; return { time: x.t, state: x.r.state, counts: c, doc: x.r.doc ? '/reports/wbx/' + encodeURIComponent(x.r.doc) : null }; }) });
     }
     res.json({ env, state: state || null, groups });
   } catch (e) { res.status(500).json({ error: e.message }); }

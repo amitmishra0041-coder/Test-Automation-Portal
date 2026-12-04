@@ -218,8 +218,18 @@ test('WB Express cases', async ({ page: basePage }) => {
   fs.mkdirSync(OUT, { recursive: true });
   const docName = `WBX_${groupKey}_${env}_${Date.now()}.docx`;
   await writeWbxDoc(run, path.join(OUT, docName));
-  fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify({ ...run, ev: undefined }, null, 1));
+  // evidence paths relative to the run folder so the Runner can serve them from any copy (local or the team share)
+  for (const r of results) if (r.evidence) r.evidence = path.relative(dir, r.evidence).split(path.sep).join('/');
+  fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify({ ...run, time: new Date().toISOString(), doc: docName, folder: path.basename(dir), scenarios, ev: undefined }, null, 1));
   const counts = {}; results.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
   fs.appendFileSync(path.join(OUT, 'history.jsonl'), JSON.stringify({ time: new Date().toISOString(), group: groupKey, story: g.story, label: g.label, env, state, counts, blocker: ev.main && ev.main.blocker || null, submissions: run.submissions, doc: docName }) + '\n');
+  // publish to the team share (read by every teammate's Runner): run folder + Word document + history line
+  const SHARE = process.env.WBX_SHARE_DIR || (fs.existsSync('V:/Amit Int/WB Express') ? 'V:/Amit Int/WB Express/results' : null);
+  if (SHARE) try {
+    fs.mkdirSync(SHARE, { recursive: true });
+    fs.cpSync(dir, path.join(SHARE, path.basename(dir)), { recursive: true });
+    fs.copyFileSync(path.join(OUT, docName), path.join(SHARE, docName));
+    fs.appendFileSync(path.join(SHARE, 'history.jsonl'), JSON.stringify({ time: new Date().toISOString(), group: groupKey, story: g.story, label: g.label, env, state, counts, blocker: ev.main && ev.main.blocker || null, submissions: run.submissions, doc: docName, folder: path.basename(dir) }) + String.fromCharCode(10));
+  } catch (e) { console.log('WBX share copy failed: ' + e.message); }
   console.log(`WBX RESULT ${groupKey}: ${JSON.stringify(counts)} doc=${docName}`);
 });
