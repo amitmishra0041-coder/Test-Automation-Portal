@@ -869,6 +869,7 @@ app.get('/api/wbx/status', (req, res) => {
       const runs = [...all.values()].filter(x => x.d.startsWith(key + '_' + env + '_') && (!state || String(x.r.state || '').toUpperCase() === state))
         // a run where most cases are NOT_AUTOMATED is a partial (single-scenario) run - only show complete runs
         // complete runs only: written with a Word document, every scenario run (WBX_SCENARIOS subsets are probes)
+        .filter(x => (x.r.results || []).filter(c => /scenario (was )?not run|Popup scenario not run/i.test(c.detail || '')).length < 3)
         .filter(x => x.r.doc && (!x.r.scenarios || ['main', 'decline', 'cpp', 'other', 'location', 'building', 'buildingcov'].every(s => x.r.scenarios.includes(s))))
         .sort((a, b) => String(b.t).localeCompare(String(a.t)));
       const hit = runs[0];

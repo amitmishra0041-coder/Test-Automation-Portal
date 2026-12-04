@@ -629,10 +629,27 @@
   <!-- ── Policy tab ─────────────────────────────────────────────────────── -->
   <div class="tab-panel" id="tab-policy">
     <div class="page-head"><h1>WB (WriteBiz)</h1><p>Every WriteBiz test in one place: pick the project, then the lines, states and environment.</p></div>
+    <div class="oi2-kpis" id="wbxKpis" style="display:none"></div>
     <div class="card">
 
       <div class="field-label">Project</div>
       <select id="policyProjectSelect" style="width:auto;min-width:260px;margin-bottom:10px"></select>
+
+      <!-- WB Express: OneInc-style controls (state + environment chips, run all / re-run failed+blocked) -->
+      <div id="wbxTopBox" style="display:none">
+        <div class="oi2-bar">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><div class="chips" id="wbxEnvChips"></div><div class="chips" id="wbxStateChips"></div><span class="info-dot" tabindex="0" aria-label="More info">i<span class="tooltip-bubble">Each group run creates 8 WriteBiz accounts and 5 submissions in the chosen state and judges every test case of that group's QA workbook. Results, screenshots and the Word document are saved to V:\Amit Int\WB Express\results for the whole team.</span></span></div>
+          <div class="actions" style="margin:0">
+            <button class="run" id="wbxRunAllBtn">Run all groups</button>
+            <button class="run" id="wbxRerunBtn" title="Re-runs every group whose latest run has failed or blocked cases">Re-run failed/blocked</button>
+            <button class="stop" id="wbxStopBtn">Stop</button>
+            <button id="wbxRefreshBtn" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="error-msg" id="wbxError"></div>
+      </div>
+
+      <div id="policyClassicBox">
 
       <div id="caRunUntilBox" style="display:none">
         <div class="field-label">Run until (CA Refresh)</div>
@@ -661,6 +678,7 @@
         <button class="stop" id="policyStopBtn" disabled>Stop</button>
       </div>
       <div class="error-msg" id="policyError"></div>
+      </div>
     </div>
     <div class="card" id="caRefreshHistoryCard" style="display:none;margin-top:16px">
     <div class="out-toolbar"><h2 style="margin:0">CA Refresh results</h2><button id="caRefreshHistoryRefresh" type="button">Refresh</button></div>
@@ -674,15 +692,17 @@
   </div>
     <div class="oi2-grid" id="wbxStatusCard" style="display:none;margin-top:16px">
       <div class="card">
-        <div class="out-toolbar"><h2 style="margin:0">WB Express groups</h2><select id="wbxStatusState" title="State of the runs shown" style="width:auto;min-width:0"></select></div>
-        <div id="wbxTiles" style="margin-top:10px"><span class="stats-empty">Loading&hellip;</span></div>
+        <h2 style="margin:0 0 10px">Groups <span class="muted" id="wbxGroupCount" style="font-weight:400"></span></h2>
+        <select id="wbxStatusState" hidden></select>
+        <div id="wbxTiles"><span class="stats-empty">Loading&hellip;</span></div>
       </div>
       <div class="card">
         <div id="wbxHead"><span class="stats-empty">Pick a group on the left.</span></div>
         <div class="actions" style="margin-top:10px">
           <button class="run" id="wbxRunGroupBtn" disabled>Run this group</button>
-          <a id="wbxDocLink" class="muted" style="display:none;align-self:center;margin-left:8px">Result document (Word)</a>
-          <button type="button" id="wbxStatusRefresh" style="margin-left:auto">Refresh</button>
+          <button class="run" id="wbxRerunGroupBtn" disabled>Re-run failed/blocked</button>
+          <a id="wbxDocLink" style="display:none"><button type="button" class="run">Result document</button></a>
+          <button type="button" id="wbxStatusRefresh" hidden>Refresh</button>
         </div>
         <div class="oi-filters">
           <select id="wbxFSection"><option value="">All sections</option></select>
@@ -690,7 +710,7 @@
           <input type="search" id="wbxFText" placeholder="Search this group">
           <span class="muted" id="wbxCount"></span>
         </div>
-        <div class="oi-table-wrap" style="max-height:620px"><table class="stats-table oi-table" id="wbxTable"><thead><tr><th>TC</th><th>Test case</th><th>Section</th><th>Result</th><th></th></tr></thead><tbody><tr><td colspan="5"><span class="stats-empty">Pick a group on the left.</span></td></tr></tbody></table></div>
+        <div class="oi-table-wrap" style="max-height:620px"><table class="stats-table oi-table" id="wbxTable" style="width:100%"><colgroup><col style="width:150px"><col><col style="width:120px"><col style="width:120px"><col style="width:70px"></colgroup><thead><tr><th>Scenario</th><th>Name</th><th>Section</th><th>Last status</th><th></th></tr></thead><tbody><tr><td colspan="5"><span class="stats-empty">Pick a group on the left.</span></td></tr></tbody></table></div>
         <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Defects / observations from this run</summary><div id="wbxObs" style="margin-top:8px;font-size:12.5px"></div></details>
         <details style="margin-top:6px"><summary class="muted" style="cursor:pointer">This group's recent runs</summary><div id="wbxGroupRuns" style="margin-top:8px"></div></details>
       </div>
@@ -2464,13 +2484,24 @@
   var wbxSel = null, wbxData = null, wbxOpen = {};
   function wbxPill(st) { var cls = st === 'NOT_AUTOMATED' ? 'NOT-REACHED' : st === 'PARTIAL' ? 'RUNNING' : st; return '<span class="oi-st ' + cls + '">' + caEsc(String(st).replace('_', ' ')) + '</span>'; }
   function loadWbxStatus() {
-    var card = document.getElementById('wbxStatusCard');
-    if (!policyIsWbx()) { card.style.display = 'none'; return; }
+    var card = document.getElementById('wbxStatusCard'), on = policyIsWbx();
+    document.getElementById('wbxKpis').style.display = on ? '' : 'none';
+    document.getElementById('wbxTopBox').style.display = on ? '' : 'none';
+    document.getElementById('policyClassicBox').style.display = on ? 'none' : '';
+    document.getElementById('wbxHistoryCard').style.display = 'none';
+    if (!on) { card.style.display = 'none'; return; }
     card.style.display = '';
+    renderWbxChips();
     var stSel = document.getElementById('wbxStatusState');
     if (!stSel.options.length) stSel.innerHTML = '<option value="">All states</option>' + (config.policy.wbx.states || []).map(function (s) { return '<option>' + caEsc(s) + '</option>'; }).join('');
     fetch('/api/wbx/status?env=test&state=' + encodeURIComponent(stSel.value)).then(function (r) { return r.json(); }).then(function (b) {
       wbxData = b; var groups = b.groups || [];
+      // totals across the groups' latest runs (same tiles as OneInc)
+      var T = { all: 0, PASS: 0, FAIL: 0, BLOCKED: 0, PARTIAL: 0, NOT_AUTOMATED: 0 };
+      groups.forEach(function (g) { var c = (g.run && g.run.counts) || {}; for (var k in c) { T.all += c[k]; T[k] = (T[k] || 0) + c[k]; } });
+      var tile = function (cls, n, label) { return '<div class="oi2-kpi ' + cls + '"><b>' + n + '</b><span>' + label + '</span></div>'; };
+      document.getElementById('wbxKpis').innerHTML = tile('', T.all - T.NOT_AUTOMATED, 'Automated cases') + tile('p', T.PASS, 'Passing') + tile('f', T.FAIL, 'Failing') + tile('b', T.BLOCKED, 'Blocked') + tile('m', T.PARTIAL + T.NOT_AUTOMATED, 'Partial / not automated');
+      document.getElementById('wbxGroupCount').textContent = '(' + groups.length + ')';
       if (!wbxSel && groups.length) wbxSel = (groups.filter(function (g) { return g.run; })[0] || groups[0]).group;
       document.getElementById('wbxTiles').innerHTML = groups.map(function (g) {
         var c = (g.run && g.run.counts) || {}; var total = 0; for (var k in c) total += c[k];
@@ -2489,6 +2520,8 @@
     var g = ((wbxData && wbxData.groups) || []).filter(function (x) { return x.group === wbxSel; })[0];
     var head = document.getElementById('wbxHead'), body = document.querySelector('#wbxTable tbody'), doc = document.getElementById('wbxDocLink');
     document.getElementById('wbxRunGroupBtn').disabled = !g;
+    var gc = (g && g.run && g.run.counts) || {}; var nfb = (gc.FAIL || 0) + (gc.BLOCKED || 0);
+    document.getElementById('wbxRerunGroupBtn').disabled = !nfb; document.getElementById('wbxRerunGroupBtn').textContent = 'Re-run failed/blocked' + (nfb ? ' (' + nfb + ')' : '');
     if (!g) return;
     if (!g.run) { head.innerHTML = '<div class="oi2-title">' + caEsc(g.label) + '</div><div class="muted">No run yet' + (document.getElementById('wbxStatusState').value ? ' for this state' : '') + '.</div>'; body.innerHTML = '<tr><td colspan="5"><span class="stats-empty">No results yet.</span></td></tr>'; doc.style.display = 'none'; document.getElementById('wbxObs').innerHTML = ''; document.getElementById('wbxGroupRuns').innerHTML = ''; return; }
     var r = g.run, c = r.counts || {}, total = r.cases.length;
@@ -2503,7 +2536,8 @@
     document.getElementById('wbxCount').textContent = shown.length + ' of ' + total + ' shown';
     body.innerHTML = shown.map(function (x) {
       var nm = String(x.name || '').replace(/^TC\d+_/, '').split(/\r?\n/)[0];
-      var row = '<tr><td class="mono">TC' + caEsc(String(x.tc).padStart(3, '0')) + '</td><td>' + caEsc(nm.slice(0, 160)) + (x.detail ? '<div class="oi-why">' + caEsc(String(x.detail).slice(0, 170)) + (String(x.detail).length > 170 ? '&hellip;' : '') + '</div>' : '') + '</td><td>' + caEsc(x.section || '') + '</td><td>' + wbxPill(x.status) + '</td><td><button type="button" class="wbx-det" data-tc="' + x.tc + '">details</button></td></tr>';
+      var story = ((/\((ABP-\d+)\)/.exec(g.label) || [])[1] || g.group);
+      var row = '<tr><td class="mono">' + caEsc(story + '/TC-' + String(x.tc).padStart(3, '0')) + '</td><td>' + caEsc(nm.slice(0, 160)) + (x.detail ? '<div class="oi-why">' + caEsc(String(x.detail).slice(0, 170)) + (String(x.detail).length > 170 ? '&hellip;' : '') + '</div>' : '') + '</td><td>' + caEsc(x.section || '') + '</td><td>' + wbxPill(x.status) + '</td><td><button type="button" class="wbx-det" data-tc="' + x.tc + '">details</button></td></tr>';
       if (wbxOpen[x.tc]) row += '<tr class="oi-det"><td colspan="5"><div class="grid"><div><b>Test case</b><pre>' + caEsc(x.name) + '</pre><b>Result</b><pre>' + caEsc(x.detail || '') + '</pre></div><div>' +
         (x.evidence ? (/\.png$/i.test(x.evidence) ? '<a href="' + x.evidence + '" target="_blank"><img src="' + x.evidence + '" style="max-width:100%;border:1px solid var(--border);border-radius:6px"></a>' : '<a href="' + x.evidence + '" target="_blank">Evidence</a>') : '<span class="muted">No screenshot for this case.</span>') + '</div></div></td></tr>';
       return row;
@@ -2518,13 +2552,34 @@
   document.getElementById('wbxFText').addEventListener('input', renderWbxGroup);
   document.getElementById('wbxStatusRefresh').addEventListener('click', loadWbxStatus);
   document.getElementById('wbxStatusState').addEventListener('change', function () { wbxOpen = {}; loadWbxStatus(); });
+  var wbxRunState = 'PA';
+  function renderWbxChips() {
+    var env = document.getElementById('wbxEnvChips'); env.innerHTML = '';
+    var c = chip('TEST', true); c.title = 'WB Express runs on TEST'; env.appendChild(c);
+    var box = document.getElementById('wbxStateChips'), hid = document.getElementById('wbxStatusState'); box.innerHTML = '';
+    (config.policy.wbx.states || []).forEach(function (st) {
+      var ch = chip(st, wbxRunState === st);
+      ch.addEventListener('click', function () { wbxRunState = st; hid.innerHTML = '<option>' + st + '</option>'; hid.value = st; wbxOpen = {}; loadWbxStatus(); });
+      box.appendChild(ch);
+    });
+    if (!hid.options.length || hid.value !== wbxRunState) { hid.innerHTML = '<option>' + wbxRunState + '</option>'; hid.value = wbxRunState; }
+  }
+  function wbxRun(groups) {
+    if (!groups.length) { document.getElementById('wbxError').textContent = 'Nothing to run.'; return; }
+    document.getElementById('wbxError').textContent = '';
+    policy.lobs = new Set(groups); policy.states = new Set([wbxRunState]); policy.envs = new Set(['test']);
+    renderPolicyLobs(); renderPolicyStates(); renderPolicyEnvs(); updatePolicyPreview();
+    document.getElementById('policyRunBtn').click();
+  }
+  document.getElementById('wbxRunAllBtn').addEventListener('click', function () { wbxRun(((wbxData && wbxData.groups) || []).map(function (g) { return g.group; })); });
+  document.getElementById('wbxRerunBtn').addEventListener('click', function () { wbxRun(((wbxData && wbxData.groups) || []).filter(function (g) { var c = (g.run && g.run.counts) || {}; return !g.run || c.FAIL || c.BLOCKED; }).map(function (g) { return g.group; })); });
+  document.getElementById('wbxRerunGroupBtn').addEventListener('click', function () { if (wbxSel) wbxRun([wbxSel]); });
+  document.getElementById('wbxStopBtn').addEventListener('click', function () { document.getElementById('policyStopBtn').click(); });
+  document.getElementById('wbxRefreshBtn').addEventListener('click', loadWbxStatus);
   // "Run this group": fill the selector above with this group + the shown state (PA when "All states") + TEST, then run
   document.getElementById('wbxRunGroupBtn').addEventListener('click', function () {
     if (!wbxSel) return;
-    var st = document.getElementById('wbxStatusState').value || 'PA';
-    policy.lobs = new Set([wbxSel]); policy.states = new Set([st]); policy.envs = new Set(['test']);
-    renderPolicyLobs(); renderPolicyStates(); renderPolicyEnvs(); updatePolicyPreview();
-    document.getElementById('policyRunBtn').click();
+    wbxRun([wbxSel]);
   });
   setInterval(function () { if (document.getElementById('wbxStatusCard').style.display !== 'none') loadWbxStatus(); }, 60000);
   document.getElementById('wbxHistoryRefresh').addEventListener('click', loadWbxHistory);
