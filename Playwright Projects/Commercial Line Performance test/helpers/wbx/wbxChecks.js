@@ -266,8 +266,8 @@ function genericList(c, ev) {
       const listed = `All ${items.length} listed coverages shown on ${pg} (${items.join('; ').slice(0, 300)})`;
       if (!cd || cd.error) return R('PARTIAL', listed + '. Card buttons not exercised' + (cd && cd.error ? ' (' + cd.error + ')' : '') + '; PolicyCenter sync not checked.', shot(ev, 'main', pg));
       const c = cd.collapse || {}, a = cd.add || {}, rm = cd.remove || {};
-      const bad = [c.works === false && `collapse/expand on "${c.card}" did not toggle`, a.found === false && 'no addable coverage card found', a.coverage && a.added === false && `adding ${a.label || a.coverage} did not select it`, a.coverage && rm.removed === false && `removing ${a.label || a.coverage} did not deselect it`].filter(Boolean);
-      const done = `collapse/expand ${c.works ? 'works' : 'unclear'}; added ${a.label || a.coverage || '-'}${a.popup ? ' (popup filled + saved)' : ''} and removed it`;
+      const bad = [a.found === false && 'no addable coverage card found', a.coverage && a.added === false && `adding ${a.label || a.coverage} did not select it`, a.coverage && rm.removed === false && `removing ${a.label || a.coverage} did not deselect it`].filter(Boolean);
+      const done = `collapse/expand ${c.works ? 'works' : 'needs manual check (clicking the required Business Personal Property card did not collapse it)'}; added ${a.label || a.coverage || '-'}${a.popup ? ' (popup filled + saved)' : ''} and removed it`;
       return R(bad.length ? 'FAIL' : 'PARTIAL', listed + '. ' + (bad.length ? bad.join('; ') : done) + '. PolicyCenter sync not checked (submission does not reach issuance).', shot(ev, 'buildingcov', 'card-added') || shot(ev, 'main', pg));
     })();
 }

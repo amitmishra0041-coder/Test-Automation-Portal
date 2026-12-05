@@ -202,6 +202,8 @@ test('WB Express cases', async ({ page: basePage }) => {
     if (!(await toRiskDetails(page, t, 'buildingcov'))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
     ev.buildingcov.risk = await fillRiskDetails(page, { log });
     await t.snap('buildingcov', 'risk-details');
+    // Risk Details sometimes comes back half-empty (BPP limit / square footage) - refill before exercising coverage cards
+    if (!(await page.locator('#txt_BP7BusnPrsnlPropLimit_integerWithCommas').inputValue().catch(() => ''))) await fillRiskDetails(page, { log }).catch(() => {});
     await P.coverageCards(page, t, ev, 'buildingcov');
     await P.mortgagee(page, t, ev, 'buildingcov');
     await P.bppMinimum(page, t, ev, 'buildingcov');

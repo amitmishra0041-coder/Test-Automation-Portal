@@ -113,6 +113,8 @@ async function reviewState(page, t, ev, key) {
       if (!r.promptPayerTooltip) { // the tooltip hangs off the info icon beside the label
         // the ? icon sits inside (or right after) the innermost element holding the label text
         const inner = page.getByText(/Premium if Prompt Payer Discount applies/i).last();
+        r.promptPayerHtml = await inner.evaluate(e => (e.parentElement || e).outerHTML.slice(0, 900)).catch(() => null); // evidence for the tooltip markup
+        console.log('WBX PROMPT PAYER HTML: ' + String(r.promptPayerHtml || '').replace(/\s+/g, ' '));
         let icon = inner.locator("xpath=(.//i | .//*[contains(@class,'question') or contains(@class,'info') or @data-toggle or @title] | following::i)[1]").first();
         await icon.hover().catch(() => {}); await page.waitForTimeout(900);
         r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await icon.evaluate(e => e.getAttribute('data-original-title') || e.getAttribute('title') || e.getAttribute('data-content')).catch(() => null);
@@ -328,7 +330,7 @@ async function coverageCards(page, t, ev, key) {
     const name = (await hdr.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
     const bodyVisible = () => page.locator('#txt_BP7BusnPrsnlPropLimit_integerWithCommas').isVisible().catch(() => null);
     const v0 = await bodyVisible(); let target = hdr; await target.click().catch(() => {}); await page.waitForTimeout(1200);
-    let v1 = await bodyVisible();
+    let v1 = await bodyVisible(); await t.snap(key, 'card-collapse-click');
     // the label span may not carry the toggle - fall back to its header row
     if (v1 === v0) { target = hdr.locator("xpath=.."); await target.click().catch(() => {}); await page.waitForTimeout(1200); v1 = await bodyVisible(); }
     await target.click().catch(() => {}); await page.waitForTimeout(1200);
@@ -340,14 +342,21 @@ async function coverageCards(page, t, ev, key) {
       const cov = await add.getAttribute('coverageid').catch(() => null);
       const label = await add.evaluate(e => ((e.closest('.card, .panel') || e.parentElement).querySelector('.card-header, .panel-heading, span, a') || {}).innerText || '').catch(() => '');
       await add.click().catch(() => {}); await page.waitForTimeout(4000);
-      const modal = page.locator('.modal.show').filter({ visible: true }).last();
+      // the coverage-term dialog is the one holding the Save / Remove Coverage buttons (a bare .modal.show matched an empty shell)
+      const modal = page.locator('.modal, [role=dialog]').filter({ has: page.getByRole('button', { name: /Remove Coverage/i }) }).filter({ visible: true }).last();
       await page.getByText(/Loading coverage terms/i).waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
       await page.waitForTimeout(1000);
       const inModal = await modal.isVisible().catch(() => false);
       // schedule-item / term popup: fill empty selects + numbers, then Save
       if (inModal) {
         await modal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
-        for (const inp of await modal.locator('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])').filter({ visible: true }).all()) if (!(await inp.inputValue().catch(() => ''))) { await inp.fill('10').catch(() => {}); await inp.blur().catch(() => {}); }
+        // masked number boxes (Number of Employees) ignore fill(): tag every empty visible input, then click + type like a user
+        // choosing a limit makes WriteBiz reload the terms ("Updating terms..." spinner) - wait it out before typing
+        await page.waitForTimeout(800); await page.getByText(/Updating terms|Loading coverage terms/i).waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {}); await page.waitForTimeout(800);
+        const empties = await modal.evaluate(m => { let n = 0; for (const e of m.querySelectorAll('input')) { if (e.value || e.disabled || e.readOnly || /hidden|checkbox|radio|button|submit/i.test(e.type) || !e.offsetParent) continue; e.setAttribute('data-wbx-empty', String(n++)); } return n; }).catch(() => 0);
+        for (let k = 0; k < empties; k++) { const inp = modal.locator(`[data-wbx-empty="${k}"]`); await inp.click().catch(() => {}); await inp.fill('').catch(() => {}); await inp.pressSequentially('10', { delay: 80 }).catch(() => {}); await inp.press('Tab').catch(() => {}); }
+        r.popupFilled = empties;
+        console.log('WBX CARD POPUP filled=' + empties + ' inputs: ' + String(await modal.evaluate(m => [...m.querySelectorAll('input')].map(e => e.outerHTML.slice(0, 220) + ' visible=' + !!e.offsetParent + ' value=' + e.value).join(' || ')).catch(e => e.message)).slice(0, 2500));
         await t.snap(key, 'card-add-popup');
         await modal.getByRole('button', { name: /Save|OK|Add/ }).first().click().catch(() => {}); await page.waitForTimeout(4000);
       }
@@ -365,6 +374,7 @@ async function coverageCards(page, t, ev, key) {
       r.remove = { removed: cov ? await page.locator(`[title="Add Coverage"][coverageid="${cov}"]`).filter({ visible: true }).count() > 0 : null };
       await t.snap(key, 'card-removed');
     } else r.add = { found: false };
+    console.log('WBX CARDS RESULT: ' + JSON.stringify(r));
     return r;
   });
 }
