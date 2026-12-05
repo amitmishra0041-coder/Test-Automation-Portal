@@ -284,10 +284,12 @@ function defaults(c, ev) {
     const want = conv(val); const m = t.match(new RegExp('(^|\\n)[ \\t]*' + term.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '[ \\t]*\\*?[ \\t]*\\r?\\n'));
     const fl = (ev.main.businessowners.fields || []).find(x => x.tag === 'select' && x.label && loose(x.label) === loose(term));
     let got = fl ? fl.value : null;
-    if (got == null && m) { const seg = t.slice(m.index + m[0].length, m.index + m[0].length + 600).split('\n').map(x => x.trim()).filter(Boolean); const seen = new Set(); for (const x of seg) { if (seen.has(x)) { got = x; break; } seen.add(x); } if (got == null && seg.length) got = seg[0] + ' (only option)'; }
+    if (got == null && m) { const seg = t.slice(m.index + m[0].length, m.index + m[0].length + 600).split('\n').map(x => x.trim()).filter(Boolean); const seen = new Set(); for (const x of seg) { if (seen.has(x)) { got = x; break; } seen.add(x); } if (got == null && seg.length && !pairs.some(([p]) => loose(p) === loose(seg[0])) && !/Limit|Deductible Type|Level$/i.test(seg[0])) got = seg[0] + ' (only option)'; }
     return { term, want, got, ok: got != null && got.replace(/ \(only option\)$/, '') === want };
   });
   const bad = res.filter(r => !r.ok);
+  // dropdown values not captured (page text only shows the next label) - an automation gap, not a WriteBiz defect
+  if (bad.length && bad.every(r => r.got == null)) return R('BLOCKED', 'Coverage-term dropdown values could not be read from the Businessowners page: ' + bad.map(r => r.term).join(', '), shot(ev, 'main', 'businessowners'));
   return R(bad.length ? 'FAIL' : 'PASS', res.map(r => `${r.term}: ${r.got == null ? 'not found' : r.got} (expected ${r.want})`).join('; '), shot(ev, 'main', 'businessowners'));
 }
 

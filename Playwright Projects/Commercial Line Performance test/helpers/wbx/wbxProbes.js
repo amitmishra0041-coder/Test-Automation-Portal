@@ -105,13 +105,14 @@ async function reviewState(page, t, ev, key) {
     const slider = await page.locator('input[type=range], .slider, [class*=slider], [id*=Slider], [id*=slider]').filter({ visible: true }).count();
     const r = { rateNav: nav, readOnly: /read[- ]only/i.test(text), creditSlider: slider > 0, nextSteps: /Next Steps/.test(text),
       promptPayerNotEligible: /not eligible for the Prompt Payer Discount due to minimum premium guidelines/i.test(text),
-      promptPayerLabel: /Premium if Prompt Payer Discount applies/i.test(text), premium: (text.match(/(?:Term|Annual|Total) Premium\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null };
+      promptPayerLabel: /Premium if Prompt Payer Discount applies/i.test(text), premium: (text.match(/(?:(?:Term|Annual|Total) Premium|Premium if Prompt Payer Discount does not apply)\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null };
     if (r.promptPayerLabel) {
       const lbl = page.getByText(/Premium if Prompt Payer Discount applies/i).first();
       await lbl.hover().catch(() => {}); await page.waitForTimeout(800);
       r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await lbl.getAttribute('title').catch(() => null);
       if (!r.promptPayerTooltip) { // the tooltip hangs off the info icon beside the label
-        const icon = page.locator('xpath=//*[contains(normalize-space(.),"Premium if Prompt Payer Discount applies")]/following::*[self::i or @data-toggle="tooltip" or @title][1]').first();
+        let icon = page.locator('xpath=//*[contains(normalize-space(.),"Premium if Prompt Payer Discount applies")]/descendant-or-self::*[self::i or self::span][contains(@class,"question") or contains(@class,"info") or @data-toggle or @title][1]').first();
+        if (!(await icon.count().catch(() => 0))) icon = page.locator('xpath=//*[contains(normalize-space(.),"Premium if Prompt Payer Discount applies")]/following::*[self::i or @data-toggle="tooltip" or @title][1]').first();
         await icon.hover().catch(() => {}); await page.waitForTimeout(900);
         r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await icon.evaluate(e => e.getAttribute('data-original-title') || e.getAttribute('title') || e.getAttribute('data-content')).catch(() => null);
       }
@@ -119,19 +120,19 @@ async function reviewState(page, t, ev, key) {
     }
     if (r.creditSlider) {
       const s = page.locator('input[type=range]').filter({ visible: true }).first();
-      if (!(await s.count())) { // custom slider: drag its handle left
+      if (!(await s.count())) { // custom slider: drag its handle right (Applied Credits starts at 0)
         const h = page.locator('.slider-handle, .ui-slider-handle, .noUi-handle, [role=slider]').filter({ visible: true }).first();
         const b = await h.boundingBox().catch(() => null);
         if (b) {
-          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x - 120, b.y + b.height / 2, { steps: 8 }); await page.mouse.up();
+          await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width / 2 + 150, b.y + b.height / 2, { steps: 10 }); await page.mouse.up();
           await page.waitForTimeout(8000); await t.dismiss();
-          r.premiumAfterSlide = ((await page.locator('body').innerText()).match(/(?:Term|Annual|Total) Premium\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null; r.sliderKind = 'handle';
+          r.premiumAfterSlide = ((await page.locator('body').innerText()).match(/(?:(?:Term|Annual|Total) Premium|Premium if Prompt Payer Discount does not apply)\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null; r.sliderKind = 'handle';
         }
       }
       if (await s.count()) {
-        await s.focus().catch(() => {}); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft');
+        await s.focus().catch(() => {}); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
         await page.waitForTimeout(8000); await t.dismiss();
-        r.premiumAfterSlide = ((await page.locator('body').innerText()).match(/Term Premium\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null;
+        r.premiumAfterSlide = ((await page.locator('body').innerText()).match(/(?:(?:Term|Annual|Total) Premium|Premium if Prompt Payer Discount does not apply)\s*\n?\s*(\$[\d,.]+)/) || [])[1] || null;
       }
     }
     await t.snap(key, 'review-state');
@@ -243,7 +244,7 @@ async function mortgagee(page, t, ev, key) {
       const mlim = bmodal.locator('input[type=text], input:not([type])').filter({ visible: true });
       const n = await mlim.count();
       for (let i = 0; i < n; i++) { const el = mlim.nth(i); const lbl = await el.evaluate(e => (e.closest('.row, .form-group, div') || e.parentElement).innerText).catch(() => ''); if (/^\s*Limit/i.test(lbl) && !(await el.inputValue().catch(() => '')).replace(/\D/g, '')) { await el.click({ clickCount: 3 }).catch(() => {}); await page.keyboard.type('250000', { delay: 40 }); await page.keyboard.press('Tab'); } }
-      await bmodal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
+      await bmodal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; try { if (window.jQuery) { window.jQuery(s).val(o.value).trigger('change'); if (window.jQuery(s).selectpicker) window.jQuery(s).selectpicker('refresh'); } } catch (e) {} s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
       await page.waitForTimeout(800);
       await t.snap(key, 'edit-building-filled');
       await bmodal.getByRole('button', { name: /Save/ }).click().catch(() => {});
@@ -321,9 +322,10 @@ async function coverageCards(page, t, ev, key) {
   return safe(ev, key, 'cards', async () => {
     const r = {};
     // collapse / expand: the first selected card (has a visible body) - click its header twice
-    const hdr = page.locator('.card-header, .panel-heading, [data-toggle="collapse"]').filter({ visible: true }).filter({ hasText: /\S/ }).first();
+    // the Business Personal Property card is expanded by default in every group; its body holds the BPP limit input
+    const hdr = page.getByText(/^\s*Business Personal Property\s*$/).filter({ visible: true }).first();
     const name = (await hdr.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
-    const bodyVisible = () => hdr.evaluate(h => { const c = h.closest('.card, .panel') || h.parentElement; const b = c && c.querySelector('.card-body, .panel-body, .collapse'); return b ? b.offsetHeight > 0 : null; }).catch(() => null);
+    const bodyVisible = () => page.locator('#txt_BP7BusnPrsnlPropLimit_integerWithCommas').isVisible().catch(() => null);
     const v0 = await bodyVisible(); await hdr.click().catch(() => {}); await page.waitForTimeout(1200);
     const v1 = await bodyVisible(); await hdr.click().catch(() => {}); await page.waitForTimeout(1200);
     const v2 = await bodyVisible();
@@ -335,11 +337,13 @@ async function coverageCards(page, t, ev, key) {
       const label = await add.evaluate(e => ((e.closest('.card, .panel') || e.parentElement).querySelector('.card-header, .panel-heading, span, a') || {}).innerText || '').catch(() => '');
       await add.click().catch(() => {}); await page.waitForTimeout(4000);
       const modal = page.locator('.modal.show').filter({ visible: true }).last();
+      await page.getByText(/Loading coverage terms/i).waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
+      await page.waitForTimeout(1000);
       const inModal = await modal.isVisible().catch(() => false);
       // schedule-item / term popup: fill empty selects + numbers, then Save
       if (inModal) {
         await modal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
-        for (const inp of await modal.locator('input[type=text]').filter({ visible: true }).all()) if (!(await inp.inputValue().catch(() => ''))) await inp.fill('1000').catch(() => {});
+        for (const inp of await modal.locator('input[type=text]').filter({ visible: true }).all()) if (!(await inp.inputValue().catch(() => ''))) { await inp.fill('10').catch(() => {}); await inp.blur().catch(() => {}); }
         await t.snap(key, 'card-add-popup');
         await modal.getByRole('button', { name: /Save|OK|Add/ }).first().click().catch(() => {}); await page.waitForTimeout(4000);
       }
