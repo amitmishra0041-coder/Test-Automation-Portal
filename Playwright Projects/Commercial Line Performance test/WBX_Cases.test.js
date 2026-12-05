@@ -88,7 +88,7 @@ test('WB Express cases', async ({ page: basePage }) => {
       await probePopup(page, t, ev, 'main', 'btnAddNewLocation', 'Add New Location');
       await probePopup(page, t, ev, 'main', 'btnAddNewBuilding', 'Add New Building');
       let classIndex = 0, lastErr = '', sameErr = 0, noClass = 0;
-      for (let i = 0; i < 10 && /CLBOPLiteLocation/i.test(page.url()); i++) {
+      for (let i = 0; i < 4 && /CLBOPLiteLocation/i.test(page.url()); i++) { // capped at 4 rating attempts: more only repeats the same WriteBiz error
         // the same rating error twice -> this classification cannot be rated; record it and try the next class in the group
         const err = (t.attention.slice(-1)[0] || '');
         if (/^Errors /.test(err) && err === lastErr && ++sameErr >= 1 && classIndex < 4) { observations.push(`Classification "${(ev.main.risk || {}).classification}" could not be rated: ${err.slice(0, 300)} - switched to the next classification`); classIndex++; sameErr = 0; }

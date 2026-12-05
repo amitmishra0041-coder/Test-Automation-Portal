@@ -1476,7 +1476,7 @@ function buildWbxJob(j) {
   if (!ENV_URLS[envKey]) throw new Error(`Env "${j.env}" isn't configured yet - add ENV_URLS.${envKey} in helpers/envConfig.js before running it.`);
   return {
     label: `WB Express · ${WBX_GROUPS[j.lob].label} · ${j.state} · ${envKey.toUpperCase()}`,
-    cwd: POLICY_DIR, cmd: 'npx', args: ['playwright', 'test', 'WBX_Cases.test.js', '--project=chromium'],
+    cwd: POLICY_DIR, cmd: 'npx', args: ['playwright', 'test', 'WBX_Cases.test.js', '--project=chromium', '--retries=0', `--output=test-results-wbx-${j.lob}-${j.state}`],
     env: { TEST_ENV: envKey, TEST_STATE: j.state, WBX_GROUP: j.lob },
   };
 }
@@ -2266,8 +2266,11 @@ function processQueue(suite) {
 
   if (pool.running.length > 0) {
     const elapsed = Date.now() - Math.max(...pool.running.map((r) => r.startedAt));
-    if (elapsed < STAGGER_MS) {
-      scheduleProcessQueue(suite, STAGGER_MS - elapsed);
+    // WB Express: at least 2 minutes between parallel starts (user request 2026-12-05) - account creation on TEST WriteBiz is the bottleneck
+    const isWbx = (x) => /^WB Express/.test((x && x.label) || '');
+    const stagger = (isWbx(pool.queue[0]) || pool.running.some((r) => isWbx(r.job))) ? Math.max(STAGGER_MS, 120000) : STAGGER_MS;
+    if (elapsed < stagger) {
+      scheduleProcessQueue(suite, stagger - elapsed);
       return;
     }
   }
