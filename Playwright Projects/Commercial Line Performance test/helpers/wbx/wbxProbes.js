@@ -111,8 +111,9 @@ async function reviewState(page, t, ev, key) {
       await lbl.hover().catch(() => {}); await page.waitForTimeout(800);
       r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await lbl.getAttribute('title').catch(() => null);
       if (!r.promptPayerTooltip) { // the tooltip hangs off the info icon beside the label
-        let icon = page.locator('xpath=//*[contains(normalize-space(.),"Premium if Prompt Payer Discount applies")]/descendant-or-self::*[self::i or self::span][contains(@class,"question") or contains(@class,"info") or @data-toggle or @title][1]').first();
-        if (!(await icon.count().catch(() => 0))) icon = page.locator('xpath=//*[contains(normalize-space(.),"Premium if Prompt Payer Discount applies")]/following::*[self::i or @data-toggle="tooltip" or @title][1]').first();
+        // the ? icon sits inside (or right after) the innermost element holding the label text
+        const inner = page.getByText(/Premium if Prompt Payer Discount applies/i).last();
+        let icon = inner.locator("xpath=(.//i | .//*[contains(@class,'question') or contains(@class,'info') or @data-toggle or @title] | following::i)[1]").first();
         await icon.hover().catch(() => {}); await page.waitForTimeout(900);
         r.promptPayerTooltip = norm(await page.locator('.tooltip, [role=tooltip], .popover').filter({ visible: true }).first().innerText().catch(() => '')) || await icon.evaluate(e => e.getAttribute('data-original-title') || e.getAttribute('title') || e.getAttribute('data-content')).catch(() => null);
       }
@@ -326,8 +327,11 @@ async function coverageCards(page, t, ev, key) {
     const hdr = page.getByText(/^\s*Business Personal Property\s*$/).filter({ visible: true }).first();
     const name = (await hdr.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
     const bodyVisible = () => page.locator('#txt_BP7BusnPrsnlPropLimit_integerWithCommas').isVisible().catch(() => null);
-    const v0 = await bodyVisible(); await hdr.click().catch(() => {}); await page.waitForTimeout(1200);
-    const v1 = await bodyVisible(); await hdr.click().catch(() => {}); await page.waitForTimeout(1200);
+    const v0 = await bodyVisible(); let target = hdr; await target.click().catch(() => {}); await page.waitForTimeout(1200);
+    let v1 = await bodyVisible();
+    // the label span may not carry the toggle - fall back to its header row
+    if (v1 === v0) { target = hdr.locator("xpath=.."); await target.click().catch(() => {}); await page.waitForTimeout(1200); v1 = await bodyVisible(); }
+    await target.click().catch(() => {}); await page.waitForTimeout(1200);
     const v2 = await bodyVisible();
     r.collapse = { card: name.slice(0, 60), before: v0, afterClick: v1, afterSecond: v2, works: v0 !== null && v0 !== v1 && v2 === v0 };
     // add: first "+" Add Coverage icon that is not Building (Building opens the Edit Building popup)
@@ -343,7 +347,7 @@ async function coverageCards(page, t, ev, key) {
       // schedule-item / term popup: fill empty selects + numbers, then Save
       if (inModal) {
         await modal.evaluate(m => { for (const s of m.querySelectorAll('select')) { if (s.value) continue; const o = [...s.options].find(o => o.value && o.value.trim() && !/select|nothing/i.test(o.text)); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } } }).catch(() => {});
-        for (const inp of await modal.locator('input[type=text]').filter({ visible: true }).all()) if (!(await inp.inputValue().catch(() => ''))) { await inp.fill('10').catch(() => {}); await inp.blur().catch(() => {}); }
+        for (const inp of await modal.locator('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])').filter({ visible: true }).all()) if (!(await inp.inputValue().catch(() => ''))) { await inp.fill('10').catch(() => {}); await inp.blur().catch(() => {}); }
         await t.snap(key, 'card-add-popup');
         await modal.getByRole('button', { name: /Save|OK|Add/ }).first().click().catch(() => {}); await page.waitForTimeout(4000);
       }
