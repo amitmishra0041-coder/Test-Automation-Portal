@@ -867,7 +867,7 @@ app.get('/api/wbx/status', (req, res) => {
     // live progress files (progress_<GROUP>_<env>_<STATE>.json) - running if updated in the last 20 minutes and not done
     const prog = {};
     for (const base of wbxDirs()) { let fsx = []; try { fsx = fs.readdirSync(base).filter(f => /^progress_.*\.json$/.test(f)); } catch (e) { /* none */ } for (const f of fsx) { try { const p = JSON.parse(fs.readFileSync(path.join(base, f), 'utf8')); if (p.env !== env || (state && p.state !== state)) continue; const prev = prog[p.group]; if (!prev || p.updated > prev.updated) prog[p.group] = p; } catch (e) { /* half-written */ } } }
-    for (const k of Object.keys(prog)) { const p = prog[k]; p.running = !p.done && Date.now() - new Date(p.updated).getTime() < 20 * 60 * 1000; }
+    for (const k of Object.keys(prog)) { const p = prog[k]; p.running = !p.done && Date.now() - new Date(p.updated).getTime() < 20 * 60 * 1000; p.stalled = p.running && !!p.stepStarted && Date.now() - new Date(p.stepStarted).getTime() > 40 * 60 * 1000; p.stepMinutes = p.stepStarted ? Math.round((Date.now() - new Date(p.stepStarted).getTime()) / 60000) : null; }
     const groups = [];
     for (const key of Object.keys(WBX_GROUPS)) {
       const runs = [...all.values()].filter(x => x.d.startsWith(key + '_' + env + '_') && (!state || String(x.r.state || '').toUpperCase() === state))

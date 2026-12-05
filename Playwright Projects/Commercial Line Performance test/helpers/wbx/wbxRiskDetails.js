@@ -29,6 +29,7 @@ async function setNumber(page, id, value) {
   return true;
 }
 
+let lastClassOptions = [];
 async function fillRiskDetails(page, { log = console.log, bpp = '25000', classIndex = 0 } = {}) {
   const out = {};
   out.territory = await page.locator('#ddlLocationTerritory').inputValue().catch(() => '');
@@ -82,7 +83,8 @@ async function fillRiskDetails(page, { log = console.log, bpp = '25000', classIn
     } else {
       await desc.click({ force: true }).catch(() => {});
       await desc.fill('').catch(() => {});
-      await desc.pressSequentially((process.env.WBX_CLASS || 'a').slice(0, 6), { delay: 120 }).catch(() => {});
+      const known = lastClassOptions[classIndex % Math.max(1, lastClassOptions.length)] || lastClassOptions[0] || '';
+      await desc.pressSequentially((process.env.WBX_CLASS || known.split(/[ ,-]/)[0] || 'a').slice(0, 8), { delay: 120 }).catch(() => {});
     }
     if (!(await rows.first().waitFor({ state: 'visible', timeout: 8000 }).then(() => true).catch(() => false))) {
       log('WBX classification grid empty (attempt ' + (attempt + 1) + ')');
@@ -91,6 +93,7 @@ async function fillRiskDetails(page, { log = console.log, bpp = '25000', classIn
       continue;
     }
     const all = await rows.allInnerTexts().catch(() => []);
+    if (all.length > 1) lastClassOptions = all.map(t => t.replace(/\s+/g, ' ').trim());
     if (attempt === 0) log('WBX classification options: ' + all.map(t => t.replace(/\s+/g, ' ').trim()).join(' || ').slice(0, 1500));
     const pref = process.env.WBX_CLASS ? Math.max(0, all.findIndex(t => t.toLowerCase().includes(process.env.WBX_CLASS.toLowerCase()))) : 0;
     const want = (pref + classIndex) % Math.max(1, all.length);

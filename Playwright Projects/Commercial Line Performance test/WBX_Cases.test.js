@@ -35,8 +35,10 @@ test('WB Express cases', async ({ page: basePage }) => {
   // live progress for the Runner board: one small JSON per group on the team share (and locally), rewritten per scenario
   const PROG_DIRS = [OUT, process.env.WBX_SHARE_DIR || (fs.existsSync('V:/Amit Int/WB Express') ? 'V:/Amit Int/WB Express/results' : null)].filter(Boolean);
   const progStart = new Date().toISOString();
-  const wbxProgress = (step, done = false) => { for (const d of PROG_DIRS) try { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `progress_${groupKey}_${env}_${state}.json`), JSON.stringify({ group: groupKey, env, state, started: progStart, updated: new Date().toISOString(), step, index: scenarios.indexOf(step) + 1, total: scenarios.length, scenarios, done, host: require('os').hostname() })); } catch (e) { /* share offline */ } };
+  let progStep = '', stepStarted = '';
+  const wbxProgress = (step, done = false) => { if (step !== progStep) { progStep = step; stepStarted = new Date().toISOString(); } for (const d of PROG_DIRS) try { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `progress_${groupKey}_${env}_${state}.json`), JSON.stringify({ group: groupKey, env, state, started: progStart, updated: new Date().toISOString(), step, stepStarted, index: scenarios.indexOf(step) + 1, total: scenarios.length, scenarios, done, host: require('os').hostname() })); } catch (e) { /* share offline */ } };
   wbxProgress('starting');
+  const beat = setInterval(() => wbxProgress(progStep), 60000); beat.unref && beat.unref();
   if (!process.env.WBX_CLASS && g.classPrefer) process.env.WBX_CLASS = g.classPrefer;
   // Dashboard "Attention" notice (Umbrella submission messages) can cover Create Client - close it whenever it blocks.
   await basePage.addLocatorHandler(basePage.locator('.modal.show').filter({ hasText: /is available for your review|from rating\. Please contact/ }), async m => {
@@ -85,13 +87,14 @@ test('WB Express cases', async ({ page: basePage }) => {
       await PC.riskDetails(page, t, ev, 'main');
       await probePopup(page, t, ev, 'main', 'btnAddNewLocation', 'Add New Location');
       await probePopup(page, t, ev, 'main', 'btnAddNewBuilding', 'Add New Building');
-      let classIndex = 0, lastErr = '', sameErr = 0;
+      let classIndex = 0, lastErr = '', sameErr = 0, noClass = 0;
       for (let i = 0; i < 10 && /CLBOPLiteLocation/i.test(page.url()); i++) {
         // the same rating error twice -> this classification cannot be rated; record it and try the next class in the group
         const err = (t.attention.slice(-1)[0] || '');
         if (/^Errors /.test(err) && err === lastErr && ++sameErr >= 1 && classIndex < 4) { observations.push(`Classification "${(ev.main.risk || {}).classification}" could not be rated: ${err.slice(0, 300)} - switched to the next classification`); classIndex++; sameErr = 0; }
         lastErr = err;
         ev.main.risk = await fillRiskDetails(page, { log, classIndex: sameErr === 0 && classIndex && err ? classIndex : 0 });
+        if (!ev.main.risk.classification && ++noClass >= 2) { observations.push('Classification lookup stayed empty after the Service Line warning reload (grid opens no rows) - main stopped'); break; }
         if (ev.main.risk.addressRekeyed && i === 0) observations.push('Territory Code was empty for the generated account address (uneditable, "Territory Code is required.") - address re-keyed to continue');
         if (i === 0) { await P.bppMinimum(page, t, ev, 'main'); if (/LOBReview/i.test(page.url())) break; }
         const spin = P.watchSpinner(page);
@@ -238,6 +241,6 @@ test('WB Express cases', async ({ page: basePage }) => {
     fs.copyFileSync(path.join(OUT, docName), path.join(SHARE, docName));
     fs.appendFileSync(path.join(SHARE, 'history.jsonl'), JSON.stringify({ time: new Date().toISOString(), group: groupKey, story: g.story, label: g.label, env, state, counts, blocker: ev.main && ev.main.blocker || null, submissions: run.submissions, doc: docName, folder: path.basename(dir) }) + String.fromCharCode(10));
   } catch (e) { console.log('WBX share copy failed: ' + e.message); }
-  wbxProgress('finished', true);
+  clearInterval(beat); wbxProgress('finished', true);
   console.log(`WBX RESULT ${groupKey}: ${JSON.stringify(counts)} doc=${docName}`);
 });
