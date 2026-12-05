@@ -34,10 +34,12 @@ async function fillRiskDetails(page, { log = console.log, bpp = '25000', classIn
   const out = {};
   out.territory = await page.locator('#ddlLocationTerritory').inputValue().catch(() => '');
   // the fallback address is a PA one - other states need WBX_ADDRESS set to an address in that state
-  if (!out.territory && process.env.WBX_FIX_ADDRESS !== '0' && (process.env.WBX_ADDRESS || String(process.env.TEST_STATE || 'PA').toUpperCase() === 'PA')) {
+  const st = String(process.env.TEST_STATE || 'PA').toUpperCase();
+  const FALLBACK = { PA: '845 Main St|Mechanicsburg|17055', DE: '1 S Main St|Smyrna|19977', WI: '119 Martin Luther King Jr Blvd|Madison|53703', MI: '201 S Division St|Ann Arbor|48104' };
+  if (!out.territory && process.env.WBX_FIX_ADDRESS !== '0' && (process.env.WBX_ADDRESS || FALLBACK[st])) {
     // Observed in TEST: some generated addresses (e.g. 687 Main St, Harrisburg 17101) return no territory, leaving
     // "Territory Code is required." with an uneditable field. Re-key a known-good address and verify it.
-    const addr = (process.env.WBX_ADDRESS || '845 Main St|Mechanicsburg|17055').split('|');
+    const addr = (process.env.WBX_ADDRESS || FALLBACK[st]).split('|');
     log('WBX OBSERVATION: Territory Code empty for the account address - re-keying ' + addr.join(', '));
     await page.locator('#txtAddressStreet1').fill(addr[0]);
     await page.locator('#txtAddressCity').fill(addr[1]);
