@@ -20,10 +20,10 @@ async function readQuestions(page) {
     const out = []; const seen = new Set();
     document.querySelectorAll('select[id*="_Question_"], input[type="radio"][name*="_Question_"], input[id^="txt_Question_"], textarea[id*="_Question_"]').forEach(el => {
       const key = el.type === 'radio' ? el.name : el.id;
-      if (!key || seen.has(key)) return; seen.add(key);
+      if (!key || seen.has(key)) return; // a hidden stale copy (left behind by a panel reload) must not hide the visible one
       let shown = vis(el);
       if (el.type === 'radio') shown = [...document.getElementsByName(el.name)].some(r => vis(r) || vis(document.querySelector(`label[for="${r.id}"]`)) || vis(r.closest('label')));
-      if (!shown) return;
+      if (!shown) return; seen.add(key);
       const row = rowOf(el);
       const q = { key, type: el.tagName === 'SELECT' ? 'select' : el.type === 'radio' ? 'radio' : 'text', text: textOf(row) };
       if (q.type === 'select') { q.options = [...el.options].map(o => ({ v: o.value, t: o.text.trim() })); q.value = el.value; q.disabled = el.disabled; }

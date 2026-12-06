@@ -80,19 +80,37 @@ async function createAccount(page, t, ev, key, { writeBizUrl, state, naics, answ
   return ev[key];
 }
 
-async function selectBopAndFinish(page, t, ev, key, { answers, log }) {
+async function selectBopAndFinish(page, t, ev, key, { answers, log, also = [], tag = '' }) {
   const bop = page.locator('#chk_businessowners, label[for="chk_businessowners"]').first();
   await bop.waitFor({ state: 'visible', timeout: 20000 });
   await page.locator('#dgic-status-message').waitFor({ state: 'hidden', timeout: 120000 }).catch(() => {});
   for (let i = 0; i < 3 && !(await page.locator('#chk_businessowners').isChecked().catch(() => false)); i++) { await bop.click({ force: true }).catch(() => {}); await page.waitForTimeout(600); }
+  // extra product lines (multi-submission cases): tick each also-checkbox the same way as BOP
+  for (const id of also) { const lb = page.locator('#' + id + ', label[for="' + id + '"]').first(); for (let i = 0; i < 3 && !(await page.locator('#' + id).isChecked().catch(() => false)); i++) { await lb.click({ force: true }).catch(() => {}); await page.waitForTimeout(600); } }
+  if (tag) await t.snap(key, tag + 'product-lines');
   await t.clickBtn('Next');
   await t.dismiss();
-  ev[key].eligibilityQuestions = await answerAll(page, [['Property or General Liability losses', 'No'], ...answers], { log });
-  await t.snap(key, 'product-eligibility');
+  // Commercial Auto (multi-submission cases) asks Policy Type on Product Eligibility
+  const pt = page.locator('#ddlPolicyType'); if (await pt.count().catch(() => 0) && !(await pt.inputValue().catch(() => ''))) await pt.selectOption({ label: 'Business Auto Coverage Form' }).then(() => page.evaluate(() => { try { jQuery('#ddlPolicyType').selectpicker('refresh'); } catch (_) {} })).catch(() => {});
+  if (also.length) { await page.getByText(/quoting a monoline auto policy/i).first().waitFor({ state: 'visible', timeout: 30000 }).catch(() => {}); await page.locator('#dgic-status-message').waitFor({ state: 'hidden', timeout: 60000 }).catch(() => {}); await page.waitForTimeout(1500); }
+  ev[key].eligibilityQuestions = await answerAll(page, [['Property or General Liability losses', 'No'], ['Commercial Auto losses', 'No'], ...answers], { log });
+  await t.snap(key, tag + 'product-eligibility');
   await t.clickBtn('Finish');
+  // Commercial Auto: "Please confirm your selection: Business Auto Coverage Form" Yes/No
+  const yes = page.locator('[id^=confirm_][id$=_dialog_btn_0]').filter({ visible: true }).first();
+  if (await yes.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false)) { await yes.click().catch(() => {}); await page.waitForTimeout(2000); if (await page.getByRole('button', { name: 'Finish' }).filter({ visible: true }).count().catch(() => 0)) await t.clickBtn('Finish'); }
+  // the other line's questions (Commercial Auto) only render after the first Finish fails validation: answer them, Finish again
+  for (let i = 0; i < 2 && also.length; i++) {
+    await page.waitForTimeout(2500);
+    const fin = page.getByRole('button', { name: 'Finish' }).filter({ visible: true });
+    if (!(await fin.count().catch(() => 0)) || !(await page.getByText(/ is required\./).filter({ visible: true }).first().isVisible().catch(() => false))) break;
+    await answerAll(page, [['Property or General Liability losses', 'No'], ['Commercial Auto losses', 'No'], ...answers], { log });
+    await t.clickBtn('Finish');
+    if (await yes.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false)) { await yes.click().catch(() => {}); await page.waitForTimeout(2000); }
+  }
   await page.waitForTimeout(6000);
   await t.dismiss();
-  const d = await t.snap(key, 'landing');
+  const d = await t.snap(key, tag + 'landing');
   ev[key].landingPage = (d.url || '').split('p=')[1]?.split('&')[0] || d.url;
   ev[key].wbx = /CLBOPLite/i.test(d.url || '');
   return ev[key];

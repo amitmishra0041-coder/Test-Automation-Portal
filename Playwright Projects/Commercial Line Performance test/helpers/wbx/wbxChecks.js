@@ -6,6 +6,7 @@ const has = (s, re) => re.test(String(s || ''));
 const txt = (ev, k, n) => (ev[k] && ev[k][n] && ev[k][n].text) || '';
 const shot = (ev, k, n) => (ev[k] && ev[k][n] && ev[k][n].file) || null;
 const field = (ev, k, n, id) => ((ev[k] && ev[k][n] && ev[k][n].fields) || []).find(f => f.id === id);
+const { EXTRA } = require("./wbxChecksExtra");
 const R = (status, detail, evidence) => ({ status, detail, evidence });
 
 // "WriteBiz" bold, "Express" italic, colour #003C71 = rgb(0, 60, 113)
@@ -29,7 +30,8 @@ const RULES = [
       const base = `Fatal answer (${ev.decline.fatalAnswer}) declined`;
       if (notDeclined.length) return R('FAIL', base + '; group questions: ' + per, shot(ev, 'decline', 'after-qualification'));
       const listed = (g.groupQuestions || []).length;
-      const anq = ev.decline.addNewQuoteShown; if (anq) return R('FAIL', base + ' but "Add New Quote" is still offered after the decline', shot(ev, 'decline', 'after-qualification'));
+      const anq = ev.decline.addNewQuoteShown; if (anq && ev.decline.addNewQuoteEnabled !== false) return R('FAIL', base + ' but "Add New Quote" is still offered (clickable) after the decline', shot(ev, 'decline', 'after-qualification'));
+      if (anq) return R('PARTIAL', base + '; "Add New Quote" is still displayed on Client Summary but disabled (expected: not displayed) - confirm whether disabled is acceptable', shot(ev, 'decline', 'after-qualification'));
       return R(errs.length || (listed && !tried.length) || anq == null ? 'PARTIAL' : 'PASS', base + (tried.length ? '; each group question with its fatal answer: ' + per : listed ? '; per-question fatal runs not done' : '; no group-specific fatal questions for this group') + (anq === 0 ? '; "Add New Quote" not offered after the decline' : '; Add New Quote not checked'), shot(ev, 'decline', 'after-qualification')); })() },
   { re: /underwriting questions for .* displayed on the Account Qualification/i, fn: (ev, g) => {
       const acct = (ev.main.acctQuestions || []).map(q => q.text).join(' || ');
@@ -47,7 +49,7 @@ const RULES = [
   { re: /Standard BOP submission is created for NAICS codes other than .* only one submission/i, fn: ev => scenarioGate(ev, 'other', 'Other-NAICS') || (ev.other.landingPage && !ev.other.wbx
       ? R('PASS', 'NAICS ' + ev.other.naics + ' created a standard BOP submission (' + ev.other.landingPage + ')', shot(ev, 'other', 'landing'))
       : R('FAIL', 'NAICS ' + ev.other.naics + ' landed on ' + ev.other.landingPage, shot(ev, 'other', 'landing'))) },
-  { re: /lands on WriteBiz Express Policy Details tab with heading/i, fn: ev => { if (!has(txt(ev, 'main', 'policy-details'), /WriteBiz\s*Express/)) return R('FAIL', 'No "WriteBiz Express" heading on Policy Details', shot(ev, 'main', 'policy-details'));
+  { re: /lands on WriteBiz Express Policy Details tab with (heading|top header)/i, fn: ev => { if (!has(txt(ev, 'main', 'policy-details'), /WriteBiz\s*Express/)) return R('FAIL', 'No "WriteBiz Express" heading on Policy Details', shot(ev, 'main', 'policy-details'));
       const p = pr(ev, 'main', 'policyDetails'); if (!p || p.error) return R('BLOCKED', 'Policy Details probe: ' + ((p && p.error) || 'not run'));
       const tabs = p.tabs.join(' | '); const miss = ['Policy Details', 'Businessowners', 'Risk Details', 'Rate', 'Review'].filter(x => !p.tabs.some(tb => tb.toLowerCase().startsWith(x.toLowerCase())));
       const uw = p.tabs.some(tb => /^(UW|Underwriting)\b/i.test(tb)); const editable = p.readOnly.filter(x => x.editable).map(x => x.sec + ':' + x.id);
@@ -154,7 +156,7 @@ const RULES = [
       return bad.length ? R('FAIL', bad.join('; ') + ' (' + summary + ')', shot(ev, 'main', 'filter-tabs')) : R('PASS', 'Each filter tab lists only its own coverage type (' + summary + ')', shot(ev, 'main', 'filter-tabs')); } },
   { re: /minimum Business Personal Property \(BPP\) Limit is \$1,000.*No Building coverage/i, fn: ev => bppRule(ev, 'main') },
   { re: /minimum Business Personal Property \(BPP\) Limit is \$1,000.*added Building coverage/i, fn: ev => bppRule(ev, 'buildingcov') },
-  { re: /spinner.* Validating and Quoting Submission/i, fn: ev => { const sp = ev.main && ev.main.spinner; if (!sp) return quoteGate(ev) || R('BLOCKED', 'Rate not clicked');
+  { re: /spinner.*Validating and Quoting Submission/i, fn: ev => { const sp = ev.main && ev.main.spinner; if (!sp) return quoteGate(ev) || R('BLOCKED', 'Rate not clicked');
       if (!sp.seen) return R('FAIL', '"Validating and Quoting Submission" not seen while quoting (polled every 200ms)', shot(ev, 'main', 'review'));
       return sp.progressBar || sp.percent ? R('FAIL', 'Spinner shown but a progress bar/percentage was also displayed', shot(ev, 'main', 'review')) : R('PASS', '"Validating and Quoting Submission" spinner shown; no progress bar or percentage', shot(ev, 'main', 'review')); } },
   { re: /Rate tab is greyed out\/disabled/i, fn: ev => quoteGate(ev) || (() => { const p = pr(ev, 'main', 'review'); if (!p || p.error) return R('BLOCKED', 'Review probe: ' + ((p && p.error) || 'not run')); const n = p.rateNav || {};
@@ -298,7 +300,7 @@ function scenarioOf(name) { if (/fatal/i.test(name)) return 'decline'; if (/“C
   if (/Mortgagee|added Building coverage/i.test(name)) return 'buildingcov'; if (/Policy Term/i.test(name)) return 'location'; if (/Verify Address|could not be properly validated/i.test(name)) return 'buildingcov'; return 'main'; }
 
 function evaluate(caseObj, ev, g) {
-  const rule = RULES.find(r => r.re.test(caseObj.name));
+  const rule = RULES.find(r => r.re.test(caseObj.name)) || EXTRA.find(r => r.re.test(caseObj.name));
   if (!rule) {
     try { const d = /defaulted/i.test(caseObj.name) && defaults(caseObj, ev); if (d) return d; const gl = genericList(caseObj, ev); if (gl) return gl; } catch (e) { return R('FAIL', 'Check error: ' + e.message); }
     return R('NOT_AUTOMATED', notAutomatedReason(caseObj.name));

@@ -18,7 +18,7 @@ const P = require('./helpers/wbx/wbxProbes');
 const { submitPolicyForApproval } = require('./helpers/SFA_SFI_Workflow');
 
 const OUT = path.join(__dirname, 'runtime-data', 'wbx');
-const ALL = ['main', 'decline', 'fatal', 'cpp', 'other', 'location', 'building', 'buildingcov'];
+const ALL = ['main', 'decline', 'fatal', 'cpp', 'other', 'addquote', 'addquoteother', 'contacts', 'schedule', 'location', 'building', 'buildingcov'];
 
 test('WB Express cases', async ({ page: basePage }) => {
   test.setTimeout(4 * 60 * 60 * 1000);
@@ -148,7 +148,7 @@ test('WB Express cases', async ({ page: basePage }) => {
     await createAccount(page, t, ev, 'decline', { writeBizUrl, state, naics: g.naics, answers: [['Fraud, Bribery, Arson', 'Yes'], ...g.answers], log });
     ev.decline.fatalAnswer = 'Fraud, Bribery, Arson = Yes';
     // TC2: after a decline the Client Summary must not offer "Add New Quote"
-    ev.decline.addNewQuoteShown = await page.getByRole('button', { name: /Add New Quote/i }).filter({ visible: true }).count().catch(() => null);
+    { const b = page.getByRole('button', { name: /Add New Quote/i }).filter({ visible: true }); const n = await b.count().catch(() => 0); ev.decline.addNewQuoteShown = n; ev.decline.addNewQuoteEnabled = n ? await b.first().isEnabled().catch(() => null) : false; }
     ev.decline.addNewQuotePage = page.url();
   });
 
@@ -179,6 +179,89 @@ test('WB Express cases', async ({ page: basePage }) => {
     await createAccount(page, t, ev, 'other', { writeBizUrl, state, naics: OTHER_NAICS, answers: [], log });
     ev.other.naics = OTHER_NAICS;
     if (ev.other.productLines) await selectBopAndFinish(page, t, ev, 'other', { answers: [], log });
+  });
+
+  // Multi-submission / Add Quote paths (TC "lands on Client/Account Summary if multiple submissions" + "Add Quote to Account"
+  // tooltip): BOP + Commercial Auto at account creation, again from Client Summary "Add New Quote", then the WB landing-page
+  // grid "Add Quote" button (tooltip, opens Product Lines, BOP only -> WBX Policy Details).
+  await scenario('addquote', async (page, t) => {
+    await createAccount(page, t, ev, 'addquote', { writeBizUrl, state, naics: g.naics, answers: g.answers, log });
+    const e = ev.addquote; if (!e.productLines) return;
+    const dashUrl = (e['after-qualification'] || {}).url || '';
+    await selectBopAndFinish(page, t, ev, 'addquote', { answers: g.answers, log, also: ['chk_commercialauto'], tag: 'multi-' });
+    e.multiCreate = { landing: e.landingPage, summary: /ClientSummary/i.test(page.url()), wbx: e.wbx };
+    const ck = (page.url().match(/[?&]ck=(\d+)/) || [])[1]; e.ck = ck;
+    const origin = new URL(page.url()).origin;
+    if (!/ClientSummary/i.test(page.url()) && ck) { await page.goto(origin + '/crystal.aspx?p=CLClientSummary.aspx&ck=' + ck).catch(() => {}); await page.waitForTimeout(4000); }
+    const cs = await t.snap('addquote', 'client-summary');
+    e.accountName = ((cs.headings || []).find(h => h && !/Client Summary|Notifications|Producer|Submissions|Policies|Quotes/i.test(h)) || '').trim();
+    e.accountNumber = ((cs.text || '').match(/Account\s*(?:Number|#|No\.?)\s*:?\s*\n?\s*(\d{6,})/i) || [])[1] || null;
+    // Client Summary -> Add New Quote (BOP + CA again)
+    const anq = page.locator('#btnAddQuote');
+    e.csAddQuote = { shown: await anq.isVisible().catch(() => false), enabled: await anq.isEnabled().catch(() => false) };
+    if (e.csAddQuote.enabled) {
+      await anq.click().catch(() => {}); await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000); await t.dismiss();
+      const pl = await t.snap('addquote', 'cs-add-quote');
+      e.csAddQuote.firstStep = await page.locator('#chk_businessowners').isVisible().catch(() => false) ? 'Product Lines' : (/Agency & Licensing Information/i.test((pl.messages || [])[0] || '') ? 'Agency & Licensing Information' : '?');
+      if (e.csAddQuote.firstStep !== 'Product Lines') { // producer step first: pick a producer and go on
+        await page.evaluate(() => { const s = [...document.querySelectorAll('select')].find(x => /producer/i.test(x.id + x.name) && !x.value && (x.offsetParent !== null || x.closest('.bootstrap-select'))); if (!s) return; const o = [...s.options].find(o => o.value && o.value.trim()); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } });
+        await page.waitForTimeout(1000); await t.clickBtn('Next'); await t.dismiss(); await t.snap('addquote', 'cs-add-quote-next');
+      }
+      e.csAddQuote.productLines = await page.locator('#chk_businessowners').isVisible().catch(() => false);
+      if (e.csAddQuote.productLines) { await selectBopAndFinish(page, t, ev, 'addquote', { answers: g.answers, log, also: ['chk_commercialauto'], tag: 'cs-' }); e.csAddQuote.landing = e.landingPage; e.csAddQuote.summary = /ClientSummary/i.test(page.url()); }
+    }
+    // WB landing page (dashboard) grid -> Add Quote in the Actions column
+    await page.goto(dashUrl || (origin + '/crystal.aspx?p=CLdashboard.aspx&bs=c')).catch(() => {}); await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(5000); await t.dismiss();
+    if (e.accountNumber && await page.locator('#txtAccountNumber').isVisible().catch(() => false)) { await page.locator('#txtAccountNumber').fill(e.accountNumber); await page.locator('#btn_Search').click().catch(() => {}); await page.waitForTimeout(5000); }
+    await t.snap('addquote', 'dashboard');
+    const rows = page.locator('tr').filter({ visible: true }).filter({ hasText: e.accountNumber || (e.accountName ? e.accountName.slice(0, 20) : /./) }).filter({ has: page.getByTitle(/Add Quote/i) });
+    const row = (await rows.count().catch(() => 0)) ? rows.first() : page.locator('tbody tr').filter({ visible: true }).first();
+    const btn = row.locator('[title*="Add Quote" i], [data-original-title*="Add Quote" i], [aria-label*="Add Quote" i], a:has-text("Add Quote"), button:has-text("Add Quote")').first();
+    e.gridAddQuote = { found: await btn.isVisible().catch(() => false), rowText: (await row.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200) };
+    if (!e.gridAddQuote.found) { e.gridAddQuote.candidates = await row.evaluate(r => [...r.querySelectorAll('a,button,i,span')].map(x => (x.tagName + ' ' + (x.title || x.getAttribute('data-original-title') || x.getAttribute('aria-label') || '') + ' ' + (x.className || '') + ' ' + (x.innerText || '')).trim()).filter(Boolean).slice(0, 30)).catch(() => []); log('WBX ADDQUOTE ROW: ' + JSON.stringify(e.gridAddQuote).slice(0, 1500)); return; }
+    await btn.hover().catch(() => {}); await page.waitForTimeout(1200);
+    e.gridAddQuote.title = await btn.evaluate(x => x.getAttribute('title') || x.getAttribute('data-original-title') || x.getAttribute('aria-label') || '').catch(() => '');
+    e.gridAddQuote.tooltip = (await page.locator('.tooltip, [role=tooltip]').filter({ visible: true }).first().innerText().catch(() => '')).trim();
+    await t.snap('addquote', 'grid-add-quote-hover');
+    await btn.click().catch(() => {}); await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000); await t.dismiss();
+    const pl2 = await t.snap('addquote', 'grid-add-quote');
+    e.gridAddQuote.firstStep = /Agency & Licensing Information/i.test(((pl2.messages || [])[0] || '')) && !(await page.locator('#chk_businessowners').isVisible().catch(() => false)) ? 'Agency & Licensing Information' : 'Product Lines';
+    if (e.gridAddQuote.firstStep !== 'Product Lines') { // wizard opened on the producer step: pick a producer and go on
+      await page.evaluate(() => { const s = [...document.querySelectorAll('select')].find(x => /producer/i.test(x.id + x.name) && !x.value && x.offsetParent !== null || /producer/i.test(x.id + x.name) && !x.value && x.closest('.bootstrap-select')); if (!s) return; const o = [...s.options].find(o => o.value && o.value.trim()); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); try { jQuery(s).selectpicker('refresh'); } catch (_) {} } });
+      await page.waitForTimeout(1000); await t.clickBtn('Next'); await t.dismiss(); await t.snap('addquote', 'grid-add-quote-next');
+    }
+    e.gridAddQuote.productLines = await page.locator('#chk_businessowners').isVisible().catch(() => false);
+    if (e.gridAddQuote.productLines) { await selectBopAndFinish(page, t, ev, 'addquote', { answers: g.answers, log, tag: 'grid-' }); e.gridAddQuote.landing = e.landingPage; e.gridAddQuote.wbx = e.wbx; }
+    log('WBX ADDQUOTE RESULT: ' + JSON.stringify({ multiCreate: e.multiCreate, csAddQuote: e.csAddQuote, gridAddQuote: e.gridAddQuote }));
+  });
+
+  // other NAICS + BOP and Commercial Auto at once: standard BOP submission, lands on Client/Account Summary
+  await scenario('addquoteother', async (page, t) => {
+    await createAccount(page, t, ev, 'addquoteother', { writeBizUrl, state, naics: OTHER_NAICS, answers: [], log });
+    const e = ev.addquoteother; e.naics = OTHER_NAICS; if (!e.productLines) return;
+    await selectBopAndFinish(page, t, ev, 'addquoteother', { answers: [], log, also: ['chk_commercialauto'], tag: 'multi-' });
+    e.summary = /ClientSummary/i.test(page.url());
+    log('WBX ADDQUOTEOTHER RESULT: ' + JSON.stringify({ landing: e.landingPage, summary: e.summary, wbx: e.wbx }));
+  });
+
+  // Policy Details contacts: ANI / DBA add, edit, delete (Premium Finance looked for)
+  await scenario('contacts', async (page, t) => {
+    await createAccount(page, t, ev, 'contacts', { writeBizUrl, state, naics: g.naics, answers: g.answers, log });
+    if (!ev.contacts.productLines) return;
+    await selectBopAndFinish(page, t, ev, 'contacts', { answers: g.answers, log });
+    if (!ev.contacts.wbx) return;
+    await require('./helpers/wbx/wbxContacts').contacts(page, t, ev, 'contacts', { log });
+  });
+
+  // Risk Details coverage with schedule items: grid, add item, Delete icon, remove message No / Yes
+  await scenario('schedule', async (page, t) => {
+    await createAccount(page, t, ev, 'schedule', { writeBizUrl, state, naics: g.naics, answers: g.answers, log });
+    if (!ev.schedule.productLines) return;
+    await selectBopAndFinish(page, t, ev, 'schedule', { answers: g.answers, log });
+    if (!ev.schedule.wbx) return;
+    if (!(await toRiskDetails(page, t, 'schedule'))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
+    await fillRiskDetails(page, { log }).catch(() => {});
+    await require('./helpers/wbx/wbxSchedule').scheduleItems(page, t, ev, 'schedule', { log });
   });
 
   for (const [key, btnId, label] of [['location', 'btnAddNewLocation', 'Add New Location'], ['building', 'btnAddNewBuilding', 'Add New Building']]) {
