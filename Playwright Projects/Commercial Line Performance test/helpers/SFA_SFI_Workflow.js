@@ -214,8 +214,8 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
     approvalFlow: {
         if (autoApproved) {
             console.log(`Submission ${submissionNumber} is already Approved in the Buy Now cart (no UW referral) - skipping Request Purchase Approval and PolicyCenter`);
-            if (trackMilestone) trackMilestone('Submitting for Approval', 'PASSED', 'skipped - auto-approved (no UW referral)');
-            if (trackMilestone) trackMilestone('UW Issues Approved in PolicyCenter', 'PASSED', 'skipped - auto-approved (no UW referral)');
+            if (trackMilestone) await trackMilestone('Submitting for Approval', 'PASSED', 'skipped - auto-approved (no UW referral)');
+            if (trackMilestone) await trackMilestone('UW Issues Approved in PolicyCenter', 'PASSED', 'skipped - auto-approved (no UW referral)');
             break approvalFlow;
         }
         if (!submissionRowReady) {
@@ -256,7 +256,7 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
 
         console.log('WriteBiz submission completed');
         await pcStatusCheck(page, submissionNumber, policyCenterUrl, '2 after submit for approval');
-        if (trackMilestone) trackMilestone('Submitting for Approval', 'PASSED');
+        if (trackMilestone) await trackMilestone('Submitting for Approval', 'PASSED');
 
         // ===== PART 2: PolicyCenter approval =====================================
         console.log('Step 2: Logging into PolicyCenter in new tab...');
@@ -419,7 +419,7 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
         }
 
         await logPcStatus(page1, submissionNumber, '3b after UW approve');
-        if (trackMilestone) trackMilestone('UW Issues Approved in PolicyCenter', 'PASSED');
+        if (trackMilestone) await trackMilestone('UW Issues Approved in PolicyCenter', 'PASSED');
     }
 
     // ===== PART 3: Submit for issuance =======================================
@@ -460,7 +460,7 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
     // STOP_BEFORE_ISSUANCE=1 (11/18): hand over an approved, unlocked submission - the user issues it in WriteBiz
     if (process.env.STOP_BEFORE_ISSUANCE === '1') {
         console.log(`READY FOR ISSUANCE: submission ${submissionNumber} (UW issues approved, lock released) - stopped before Bind and Issue`);
-        if (trackMilestone) trackMilestone('Ready for issuance (stopped before Bind and Issue)', 'PASSED', `Submission ${submissionNumber}`);
+        if (trackMilestone) await trackMilestone('Ready for issuance (stopped before Bind and Issue)', 'PASSED', `Submission ${submissionNumber}`);
         return `NOT ISSUED - submission ${submissionNumber} ready`;
     }
     await page.waitForLoadState('load').catch(() => {});
@@ -614,7 +614,7 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
     const bindError = page.locator('#message-display-container .alert-danger');
     if (await bindError.isVisible().catch(() => false)) {
         const msg = ((await bindError.textContent().catch(() => '')) || '').replace(/×/g, '').trim();
-        if (trackMilestone) trackMilestone('Policy Issued Successfully', 'FAILED', `Bind and Issue rejected: ${msg}`);
+        if (trackMilestone) await trackMilestone('Policy Issued Successfully', 'FAILED', `Bind and Issue rejected: ${msg}`);
         throw new Error(`Bind and Issue rejected: ${msg}`);
     }
 
@@ -631,13 +631,13 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
         const issuedPolicy = issuedMatch[1];
         console.log(`Policy Number confirmed: ${issuedPolicy} (Quote Issue Results dialog)`);
         await issueResults.getByRole('button', { name: 'Close' }).click({ timeout: 10000 }).catch(() => {});
-        if (trackMilestone) trackMilestone('Policy Issued Successfully', 'PASSED', `Policy #: ${issuedPolicy}`);
+        if (trackMilestone) await trackMilestone('Policy Issued Successfully', 'PASSED', `Policy #: ${issuedPolicy}`);
         return issuedPolicy;
     }
     // the same dialog can carry "Errors: ... has been locked ..." instead of a policy number - fail now, not after 10 min of polling
     if (/Errors:/i.test(issuedText)) {
         const msg = issuedText.replace(/\s+/g, ' ').replace(/^.*?Errors:\s*/i, '').replace(/\s*(Close|Finish)\s*/g, ' ').trim().slice(0, 300);
-        if (trackMilestone) trackMilestone('Policy Issued Successfully', 'FAILED', `Quote Issue Results error: ${msg}`);
+        if (trackMilestone) await trackMilestone('Policy Issued Successfully', 'FAILED', `Quote Issue Results error: ${msg}`);
         throw new Error(`Quote Issue Results error: ${msg}`);
     }
     await dismissStatusModal();
@@ -743,7 +743,7 @@ async function submitPolicyForApproval(page, submissionNumber, { policyCenterUrl
 
     console.log(`Policy Number confirmed: ${policyNumber}`);
     if (trackMilestone) {
-        trackMilestone('Policy Issued Successfully', 'PASSED', `Policy #: ${policyNumber}`);
+        await trackMilestone('Policy Issued Successfully', 'PASSED', `Policy #: ${policyNumber}`);
     }
 
     return policyNumber;

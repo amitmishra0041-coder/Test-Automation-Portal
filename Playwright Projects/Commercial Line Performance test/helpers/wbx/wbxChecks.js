@@ -261,7 +261,11 @@ function genericList(c, ev) {
   if (!items.length || !pg || !ev.main || !ev.main[pg]) return null;
   const sing = s => loose(s).replace(/(\w{3,})s\b/g, '$1'); // "Loss Payables Clauses" vs "Loss Payable Clauses"
   const hay = sing(ev.main[pg].text || '');
-  const miss = items.filter(i => !hay.includes(sing(i)));
+  // state-specific coverages: missing on a state where they do not apply is expected, not a FAIL
+  const st = String(process.env.TEST_STATE || 'PA').toUpperCase();
+  const STATE_ONLY = [[/mine subsidence/i, ['PA', 'OH', 'IL', 'IN', 'KY', 'WV']], [/colorado/i, ['CO']], [/stop gap/i, ['OH', 'ND', 'WA', 'WY']]];
+  const notHere = i => STATE_ONLY.some(([re, ss]) => re.test(i) && !ss.includes(st));
+  const miss = items.filter(i => !hay.includes(sing(i)) && !notHere(i));
   return miss.length ? R('FAIL', `${items.length - miss.length}/${items.length} listed coverages shown on ${pg}. Missing: ${miss.join('; ')}`, shot(ev, 'main', pg))
     : (() => {
       const cd = (ev.buildingcov && ev.buildingcov.probes && ev.buildingcov.probes.cards) || null;
@@ -303,6 +307,9 @@ function evaluate(caseObj, ev, g) {
   const rule = RULES.find(r => r.re.test(caseObj.name)) || EXTRA.find(r => r.re.test(caseObj.name));
   if (!rule) {
     try { const d = /defaulted/i.test(caseObj.name) && defaults(caseObj, ev); if (d) return d; const gl = genericList(caseObj, ev); if (gl) return gl; } catch (e) { return R('FAIL', 'Check error: ' + e.message); }
+    // Case Automation: an approved (reviewed) AI-written check for this story's case
+    const ca = g && g.story && require('../caseAuto/rules').approvedFor(g.story, caseObj);
+    if (ca) return require('../caseAuto/rules').judge(ca, ev, g, caseObj);
     return R('NOT_AUTOMATED', notAutomatedReason(caseObj.name));
   }
   const sk = scenarioOf(caseObj.name);

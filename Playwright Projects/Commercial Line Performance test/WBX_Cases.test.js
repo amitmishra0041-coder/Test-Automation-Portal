@@ -18,7 +18,7 @@ const P = require('./helpers/wbx/wbxProbes');
 const { submitPolicyForApproval } = require('./helpers/SFA_SFI_Workflow');
 
 const OUT = path.join(__dirname, 'runtime-data', 'wbx');
-const ALL = ['main', 'decline', 'fatal', 'cpp', 'other', 'addquote', 'addquoteother', 'contacts', 'schedule', 'location', 'building', 'buildingcov'];
+const ALL = ['main', 'decline', 'fatal', 'cpp', 'other', 'addquote', 'addquoteother', 'contacts', 'schedule', 'location', 'building', 'buildingcov', 'pcconvert', 'caseauto'];
 
 test('WB Express cases', async ({ page: basePage }) => {
   test.setTimeout(4 * 60 * 60 * 1000);
@@ -262,6 +262,46 @@ test('WB Express cases', async ({ page: basePage }) => {
     if (!(await toRiskDetails(page, t, 'schedule'))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
     await fillRiskDetails(page, { log }).catch(() => {});
     await require('./helpers/wbx/wbxSchedule').scheduleItems(page, t, ev, 'schedule', { log });
+  });
+
+  // PolicyCenter change on a WBX submission: Save Draft keeps WBX, Quote converts it to Standard BOP on WriteBiz
+  await scenario('pcconvert', async (page, t) => {
+    await createAccount(page, t, ev, 'pcconvert', { writeBizUrl, state, naics: g.naics, answers: g.answers, log });
+    if (!ev.pcconvert.productLines) return;
+    await selectBopAndFinish(page, t, ev, 'pcconvert', { answers: g.answers, log });
+    if (!ev.pcconvert.wbx) return;
+    if (!(await toRiskDetails(page, t, 'pcconvert'))) throw new Error('Did not reach Risk Details (' + page.url() + ')');
+    await fillRiskDetails(page, { log }).catch(() => {});
+    await t.snap('pcconvert', 'risk-details');
+    // Risk Details has no plain Save: Previous saves the page to PolicyCenter without rating (Rate Quote would quote it)
+    await page.locator('#btnPrev_CLBOPLite').click().catch(() => {}); await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000); await t.dismiss();
+    const cv = await require('./helpers/wbx/wbxPcConvert').pcConvert(page, t, ev, 'pcconvert', { log, policyCenterUrl });
+    // converted -> standard BOP: navigate the tabs, quote and issue with the existing standard BOP flow (Create_BOP)
+    if (!cv.wbAfterQuote || cv.wbAfterQuote.wbx || cv.wbAfterQuote.error) return;
+    const std = cv.standard = { milestones: [] };
+    const trackMilestone = (m, s = 'PASSED', d = '') => { std.milestones.push(m + (d ? ' (' + d + ')' : '')); log('MILESTONE ' + m); };
+    try {
+      const steps = require('./helpers/bopSteps').bopSteps(page);
+      const prior = page.locator('#ddlPriorCarrier');
+      if (await prior.isVisible().catch(() => false) && !(await prior.inputValue().catch(() => ''))) { const v = await prior.evaluate(el => (Array.from(el.options).find(o => o.value && o.value.trim()) || {}).value); if (v) await prior.selectOption(v); }
+      await steps.safeNextClick(); await page.waitForLoadState('domcontentloaded'); await steps.dismissStatusModal();
+      await require('./helpers/bopCoverageHelper').runBopCoverageFlow(page, { testState: state, trackMilestone, ...steps });
+      await page.locator('#lblQuoteNumValue').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+      std.quoteNumber = ((await page.locator('#lblQuoteNumValue').textContent().catch(() => '')) || '').trim() || cv.submission;
+      await t.snap('pcconvert', 'standard-quoted');
+      std.policyNumber = await submitPolicyForApproval(page, std.quoteNumber, { policyCenterUrl, trackMilestone });
+    } catch (err) { std.error = err.message.split('\n')[0]; await t.snap('pcconvert', 'standard-error').catch(() => {}); }
+    log('WBX PCCONVERT STANDARD: ' + JSON.stringify(std));
+  });
+
+  // Case Automation: approved checks that need their own live screens (stage + probe), one fresh submission each
+  await scenario('caseauto', async (page) => {
+    const { runStage } = require('./helpers/caseAuto/stage');
+    for (const rule of require('./helpers/caseAuto/rules').list('approved', g.story).filter(r => r.stage)) {
+      const key = 'caseauto_TC' + rule.tc;
+      try { await page.context().clearCookies().catch(() => {}); await runStage(page, { ev, key, outDir: dir, group: g, stage: rule.stage, writeBizUrl, policyCenterUrl, log, probe: rule.probe }); }
+      catch (e) { ev[key] = ev[key] || {}; ev[key].error = e.message.split('\n')[0]; log('caseauto TC' + rule.tc + ' error: ' + ev[key].error); }
+    }
   });
 
   for (const [key, btnId, label] of [['location', 'btnAddNewLocation', 'Add New Location'], ['building', 'btnAddNewBuilding', 'Add New Building']]) {

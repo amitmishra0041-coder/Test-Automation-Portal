@@ -579,6 +579,7 @@
   <button class="tab-btn" data-tab="pdfCompare" title="PDF Compare"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3h7l4 4v10H8zM5 7v14h10"/></svg><span class="tab-label">PDF Compare</span></button>
   <button class="tab-btn" data-tab="smartComm" title="SmartCOMM Validator"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM9 14l2 2 4-4"/></svg><span class="tab-label">SmartCOMM Validator</span></button>
   <button class="tab-btn" data-tab="oneInc" title="OneInc Payments"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v10H3zM3 11h18M7 15h3"/></svg><span class="tab-label">OneInc Payments</span></button>
+  <button class="tab-btn" data-tab="caseAuto" title="Case Automation: upload test cases, let the agent automate them, review"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="tab-label">Case Automation</span></button>
   <button class="tab-btn" data-tab="regression" title="Regression (ClaimCenter)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 9l2 2 4-4M8 15h8"/></svg><span class="tab-label">Regression (ClaimCenter)</span></button>
   <div class="nav-group">Reporting</div>
   <button class="tab-btn" data-tab="jiraReport" title="Jira Tools"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M2 20h20"/></svg><span class="tab-label">Jira Tools</span></button>
@@ -1046,6 +1047,7 @@
   </div>
 
   <!-- ── Regression tab (ClaimCenter-Automation tests/Regression, helpers/regression/catalog.json) ───── -->
+  <div class="tab-panel" id="tab-caseAuto"><div id="caseAutoRoot">Loading&hellip;</div></div>
   <div class="tab-panel" id="tab-regression">
     <div class="page-head"><h1>Regression (ClaimCenter)</h1><p>The 85 cases of <b>Regression Test Design V1.0</b> plus the <b>RX</b> cases added beyond it (other LOBs and integrations), by card / feature, against ClaimCenter Cloud. <b>Automated</b> cases run end to end; <b>Partial</b> cases run every ClaimCenter step and list the steps a person still does (outside channels, mailboxes, phones, multi-day waits). Cases that write to shared things (batches, message queues, Contact Manager, outside vendors) stay BLOCKED until their opt-in switch is set. Each case files or reuses its own test claims and writes steps, checks and screenshots to its result. The browser runs visible on the computer running this Runner.</p></div>
     <div class="card">
@@ -1580,6 +1582,7 @@
       if (btn.dataset.tab === 'admin') loadAdmin();
       if (btn.dataset.tab === 'assistant' && window.__loadAgent) window.__loadAgent();
       if (btn.dataset.tab === 'oneInc' && window.__loadOneInc) window.__loadOneInc();
+      if (btn.dataset.tab === 'caseAuto' && window.__loadCaseAuto) window.__loadCaseAuto();
       if (btn.dataset.tab === 'regression' && window.__loadRegression) window.__loadRegression();
       try { localStorage.setItem('runnerActiveTab', btn.dataset.tab); } catch (_) { /* ignore */ }
     });
@@ -1647,7 +1650,7 @@
     var jrInput = document.getElementById('jiraReportEmail');
     var val = (settingsInput && settingsInput.value.trim()) || (scInput && scInput.value.trim()) || (jrInput && jrInput.value.trim()) || '';
     var changed = val.toLowerCase() !== myEmail;
-    myEmail = val.toLowerCase();
+    myEmail = val.toLowerCase(); window.__myEmail = myEmail;
     window.runnerEmail = myEmail; // read by the Assistant tab (separate script)
     showIdentity();
     setRunning(runningList());
@@ -4859,5 +4862,6 @@
 
 })();
 </script>
+<script src="/caseauto.ui.js"></script>
 </body>
 </html>

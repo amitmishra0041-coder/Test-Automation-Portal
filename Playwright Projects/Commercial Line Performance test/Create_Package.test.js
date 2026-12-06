@@ -124,6 +124,8 @@ test('Package Submission', async ({ page }, testInfo) => {
         currentStepStartTime = new Date();
         waitBudgetMs = 0;
     }
+  // Case Automation hook: an approved/pending check can pause at a milestone, probe the page and record evidence
+  { const _tm = trackMilestone; trackMilestone = (n, s, d) => { _tm(n, s, d); return require('./helpers/caseAuto/hook').atMilestone(page, n, 'PACKAGE'); }; }
 
     async function clickTextItem(text) {
         const gridItem = page.getByRole('gridcell', { name: text }).first();
@@ -870,7 +872,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         console.log(`Selected prior carrier: ${firstCarrierValue}`);
 
         await safeNextClick();
-        trackMilestone('Policy Details Entered');
+        await trackMilestone('Policy Details Entered');
 
         await page.waitForLoadState('domcontentloaded');
         await page.locator('#cbInlandMarine').waitFor({ state: 'visible', timeout: 30000 });
@@ -895,7 +897,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         await page.waitForTimeout(1500);
         await dismissStatusModal();
         await safeNextClick();
-        trackMilestone('Line Selections Tab Navigation Completed');
+        await trackMilestone('Line Selections Tab Navigation Completed');
 
         await page.getByTitle('Edit Location').click();
         await dismissStatusModal();
@@ -975,7 +977,7 @@ test('Package Submission', async ({ page }, testInfo) => {
 
         await page.waitForTimeout(200);
         await safeNextClick();
-        trackMilestone('Locations tab Navigation Completed');
+        await trackMilestone('Locations tab Navigation Completed');
 
         await page.waitForTimeout(1500);
         await dismissStatusModal();
@@ -995,7 +997,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         await processAllAddCoverageButtons(page);
         await dismissStatusModal();
         await safeNextClick();
-        trackMilestone('CP - Commercial Property tab navigation Completed');
+        await trackMilestone('CP - Commercial Property tab navigation Completed');
 
         await page.waitForLoadState('domcontentloaded');
         await page.waitForTimeout(3000);
@@ -1026,7 +1028,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         await safeNextClick();
         await safeSaveClick('Save Location');
         await safeNextClick();
-        trackMilestone('CP - Locations tab navigation Completed');
+        await trackMilestone('CP - Locations tab navigation Completed');
 
         await processAllAddCoverageButtons(page);
         await dismissStatusModal();
@@ -1602,7 +1604,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         }
 
         console.log('Commercial property package data entered successfully.');
-        trackMilestone('Commercial Property Package Completed');
+        await trackMilestone('Commercial Property Package Completed');
 
         // ── General Liability ─────────────────────────────────────────────────
         console.log('General Liability data entry started.');
@@ -1681,7 +1683,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         await dismissStatusModal();
         await safeContinueClick();
         console.log('General Liability data entered successfully.');
-        trackMilestone('General Liability Completed');
+        await trackMilestone('General Liability Completed');
 
         // ── Inland Marine ─────────────────────────────────────────────────────
         console.log('Inland Marine data entry started.');
@@ -1730,7 +1732,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         await safeContinueClick();
         await page.waitForTimeout(3000);
         console.log('Inland Marine data entered successfully.');
-        trackMilestone('Inland Marine Completed');
+        await trackMilestone('Inland Marine Completed');
 
         // ── Crime ─────────────────────────────────────────────────────────────
         console.log('Crime data entry started.');
@@ -1774,7 +1776,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         await page.waitForTimeout(200);
         await page.locator('#for_xrdo_Question_Form_CPPUnderwritingQuestion_Ext_0_CPPBestInfoByApplicant_Ext_Yes').click();
         console.log('Crime data entered successfully.');
-        trackMilestone('Crime Completed');
+        await trackMilestone('Crime Completed');
 
         await dismissStatusModal();
         await safeContinueClick();
@@ -1794,7 +1796,7 @@ test('Package Submission', async ({ page }, testInfo) => {
         const failIfRatingError = async () => {
             if (await ratingError.isVisible().catch(() => false)) {
                 const msg = 'WriteBiz rating error: "A critical error has occurred preventing your transaction from rating!"';
-                trackMilestone('Quote Rated Successfully', 'FAILED', msg);
+                await trackMilestone('Quote Rated Successfully', 'FAILED', msg);
                 throw new Error(msg);
             }
         };
@@ -1938,7 +1940,7 @@ test('Package Submission', async ({ page }, testInfo) => {
                 const ratingToast = page.getByText(/Critical error occurred preventing rating/i).first();
                 if ((seenRequested && status === 'Draft') || await ratingToast.isVisible().catch(() => false)) {
                     const msg = 'WriteBiz rating error: "Critical error occurred preventing rating" (quote went back to Draft)';
-                    trackMilestone('Quote Rated Successfully', 'FAILED', msg);
+                    await trackMilestone('Quote Rated Successfully', 'FAILED', msg);
                     throw new Error(msg);
                 }
             }
@@ -1948,7 +1950,7 @@ test('Package Submission', async ({ page }, testInfo) => {
 
             console.log('Quote is now Quoted');
         }
-        trackMilestone('Quote Rated Successfully', 'PASSED', `Quote #: ${quoteNumber}`);
+        await trackMilestone('Quote Rated Successfully', 'PASSED', `Quote #: ${quoteNumber}`);
 
         global.testData.quoteNumber = quoteNumber;
         saveTestData();

@@ -839,6 +839,8 @@ const WBX_SHARE_DIR = process.env.WBX_SHARE_DIR || 'V:/Amit Int/WB Express/resul
 const wbxDirs = () => [WBX_SHARE_DIR, WBX_DIR].filter(d => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } });
 const wbxStatic = { setHeaders: (res, file) => { if (/\.docx$/i.test(file)) res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file)}"`); } };
 app.use('/reports/wbx', express.static(WBX_SHARE_DIR, wbxStatic), express.static(WBX_DIR, wbxStatic));
+// Case Automation tab (upload cases -> coverage -> AI agent -> review -> release)
+require('./caseAutoRoutes')(app, { isAdmin });
 app.get('/api/wbx/runs', (req, res) => {
   try {
     const runs = [], seen = new Set();

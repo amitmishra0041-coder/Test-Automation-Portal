@@ -141,6 +141,27 @@ const EXTRA = [
       const t = (snap(ev, 'main', 'risk-details') || {}).text || '';
       return /Payroll\s*(Min|Max)/i.test(t) ? R('PASS', 'Payroll Min/Max grid shown for Annual Payroll', shot(ev, 'main', 'risk-details')) : R('FAIL', 'Liability Exposure Base is Annual Payroll but no Payroll Min/Max grid shown', shot(ev, 'main', 'risk-details')); } },
 
+  // PolicyCenter change on a WBX submission (Restaurants TC077, Wholesaler TC073, ...): Save Draft keeps WBX, Quote converts
+  { re: /changed to Standard BOP submission and Standard BOP page headings and tabs are displayed on portal if any change is performed/i, fn: ev => {
+      const p = ev.pcconvert && ev.pcconvert.pcConvert; if (!p) return R('BLOCKED', 'PolicyCenter conversion scenario did not run' + (ev.pcconvert && ev.pcconvert.error ? ': ' + ev.pcconvert.error : ''));
+      if (p.error && !p.wbAfterQuote) return R('BLOCKED', 'PolicyCenter conversion: ' + p.error, shot(ev, 'pcconvert', 'risk-details'));
+      const wf0 = (p.pcStart || {}).workflow, s = p.save || {}, q = p.quote || {}, wfS = (s.after || {}).workflow, wfQ = (q.after || {}).workflow;
+      const bad = [];
+      if (!/Express/i.test(wf0 || '')) bad.push(`PC Portal Workflow Type at start "${wf0 || 'blank'}" (expected WB Express)`);
+      if (s.error) bad.push('Save Draft: ' + s.error); else if (!/Express/i.test(wfS || '')) bad.push(`after Save Draft (not rated) Portal Workflow Type "${wfS || 'blank'}" (expected still WBX)`);
+      if (p.wbAfterSave && !p.wbAfterSave.wbx) bad.push(`after the unrated PC change WriteBiz opened ${p.wbAfterSave.url} (expected WriteBiz Express)`);
+      if (q.error) bad.push('Quote: ' + q.error); else if (wfQ) bad.push(`after Quote (rated) Portal Workflow Type still "${wfQ}" (expected blank/null)`);
+      if (!p.wbAfterQuote || p.wbAfterQuote.wbx) bad.push(`after the rated PC change WriteBiz opened ${(p.wbAfterQuote || {}).url || '?'}${p.wbAfterQuote && p.wbAfterQuote.wbxHeader ? ' with "WriteBiz Express" header' : ''} (expected Standard BOP)`);
+      const ok = `PC ${p.submission}: Portal Workflow Type "${wf0}"; Business Description changed + Save Draft -> "${wfS}", WriteBiz still ${p.wbAfterSave && p.wbAfterSave.wbx ? 'WriteBiz Express' : '?'}; changed + Quote -> "${wfQ || 'blank'}", WriteBiz opened Standard BOP (${(p.wbAfterQuote || {}).url})`;
+      return R(bad.length ? 'FAIL' : 'PASS', bad.length ? bad.join('; ') : ok + (q.messages && q.messages.length ? '. PC messages on Quote: ' + q.messages.slice(0, 3).join(' | ') : ''), shot(ev, 'pcconvert', 'wb-after-pc-quote') || shot(ev, 'pcconvert', 'risk-details')); } },
+  { re: /quote\/issue the Standard BOP submission and the WriteBiz Express submission details remains unchanged/i, fn: ev => {
+      const p = ev.pcconvert && ev.pcconvert.pcConvert; const sd = p && p.standard;
+      if (!p || !p.wbAfterQuote || p.wbAfterQuote.wbx) return R('BLOCKED', 'Submission was not converted to Standard BOP by the PolicyCenter change (see the conversion case)');
+      const bad = [];
+      if (p.lostValues && p.lostValues.length) bad.push('WBX Policy Details values not found after conversion: ' + p.lostValues.join(', '));
+      if (!sd) bad.push('standard BOP flow not run'); else if (sd.error) bad.push('standard BOP flow stopped: ' + sd.error);
+      const done = sd ? `standard BOP tabs walked (${sd.milestones.join(' > ').slice(0, 300)}); quote ${sd.quoteNumber || '-'}; policy ${sd.policyNumber || 'not issued'}` : '';
+      return R(bad.length ? 'FAIL' : sd.policyNumber ? 'PASS' : 'PARTIAL', (bad.length ? bad.join('; ') + '. ' : '') + done, shot(ev, 'pcconvert', 'standard-quoted') || shot(ev, 'pcconvert', 'wb-after-pc-quote')); } },
 ];
 
 module.exports = { EXTRA };

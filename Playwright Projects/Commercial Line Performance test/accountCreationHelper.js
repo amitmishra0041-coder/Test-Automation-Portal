@@ -218,7 +218,7 @@ async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfEx
   }
 
   console.log('WB Login successful');
-  trackMilestone('Logged in to WB');
+  await trackMilestone('Logged in to WB');
 
   // ── Create new client ────────────────────────────────────────────────────────
   await page.locator('#btn_CreateClient').click();
@@ -694,7 +694,7 @@ async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfEx
 
   if (qualify) {
     await qualify(page, { dismissStatusModal, safeNextClick });
-    if (trackMilestone) trackMilestone('Account Created');
+    if (trackMilestone) await trackMilestone('Account Created');
     return;
   }
   await coverageDropdown.selectOption('BOP');
@@ -881,7 +881,7 @@ async function createAccountAndQualify(page, { writeBizUrl, testState, clickIfEx
 
   await page.waitForLoadState('domcontentloaded');
   await safeNextClick(page);
-  if (trackMilestone) trackMilestone('Account Created');
+  if (trackMilestone) await trackMilestone('Account Created');
   console.log('Account qualification completed');
 }
 

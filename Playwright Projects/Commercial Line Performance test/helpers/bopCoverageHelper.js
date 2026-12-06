@@ -549,7 +549,7 @@ async function runBopCoverageFlow(page, { testState, trackMilestone, dismissStat
   await safeNextClick(); // Coverages → Additional Coverages
   await dismissStatusModal();
   await safeNextClick(); // Additional Coverages → Locations
-  trackMilestone('BOP Businessowners Details Completed');
+  await trackMilestone('BOP Businessowners Details Completed');
 
   // ── Locations tab ──────────────────────────────────────────────────────────
   console.log('BOP - Locations tab...');
@@ -655,7 +655,7 @@ async function runBopCoverageFlow(page, { testState, trackMilestone, dismissStat
   await safeNextClick(); // Coverages → Additional Coverages
   await page.waitForLoadState('domcontentloaded');
   await dismissStatusModal();
-  trackMilestone('BOP Locations Tab Completed');
+  await trackMilestone('BOP Locations Tab Completed');
 
   // Widened from 5s - confirmed live that missing this window left the
   // screen unsaved (still on CLBOPLocationAdditionalCoverages.aspx, whose
@@ -715,7 +715,7 @@ async function runBopCoverageFlow(page, { testState, trackMilestone, dismissStat
     }
   }
 
-  trackMilestone('BOP State Specific Info Completed');
+  await trackMilestone('BOP State Specific Info Completed');
 
   // ── Buildings/Classifications tab ──────────────────────────────────────────
   console.log('BOP - Buildings/Classifications tab...');
@@ -1324,14 +1324,14 @@ async function runBopCoverageFlow(page, { testState, trackMilestone, dismissStat
   await dismissStatusModal();
 
   await safeNextClick();
-  trackMilestone('BOP Buildings/Classifications Completed');
+  await trackMilestone('BOP Buildings/Classifications Completed');
 
   // ── Blankets tab ───────────────────────────────────────────────────────────
   console.log('BOP - Blankets tab...');
   await safeContinueClick();
   await page.waitForLoadState('domcontentloaded');
   await dismissStatusModal();
-  trackMilestone('BOP Blankets Tab Completed');
+  await trackMilestone('BOP Blankets Tab Completed');
 
   // ── Mortgagees tab ─────────────────────────────────────────────────────────
   console.log('BOP - Mortgagees tab...');
@@ -1339,7 +1339,7 @@ async function runBopCoverageFlow(page, { testState, trackMilestone, dismissStat
   await safeContinueClick();
   await page.waitForLoadState('domcontentloaded');
   await dismissStatusModal();
-  trackMilestone('BOP Mortgagees Tab Completed');
+  await trackMilestone('BOP Mortgagees Tab Completed');
 
   // ── UW Questions tab ───────────────────────────────────────────────────────
   console.log('BOP - UW Questions tab...');
@@ -1353,7 +1353,7 @@ async function runBopCoverageFlow(page, { testState, trackMilestone, dismissStat
   await safeContinueClick();
   await page.waitForLoadState('domcontentloaded');
   await dismissStatusModal();
-  trackMilestone('BOP UW Questions Completed');
+  await trackMilestone('BOP UW Questions Completed');
 }
 
 module.exports = { runBopCoverageFlow };

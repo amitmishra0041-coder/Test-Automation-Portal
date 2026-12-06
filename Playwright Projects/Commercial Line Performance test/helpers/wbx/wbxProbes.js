@@ -263,7 +263,7 @@ async function mortgagee(page, t, ev, key) {
     if (!r.addNew) return r;
     await page.locator('#btnMortgagee').filter({ visible: true }).first().click();
     await page.waitForTimeout(2500);
-    const modal = page.locator('.modal.show').last();
+    const modal = page.locator('.modal.show').filter({ visible: true }).filter({ hasText: /Mortgagee/ }).last();
     const mtext = norm(await modal.innerText().catch(() => ''));
     r.popup = { shown: !!mtext, hasLocation: /\bLocation\b/.test(mtext), hasBuilding: /\bBuilding\b/.test(mtext), text: mtext.slice(0, 500) };
     await t.snap(key, 'mortgagee-add-new');
@@ -284,7 +284,7 @@ async function mortgagee(page, t, ev, key) {
     await t.dismiss();
     r.afterAdd = await page.evaluate(() => { const tb = [...document.querySelectorAll('table')].find(x => /Mortgagee/i.test(x.innerText) || /Mortgagee/i.test(x.id)); return tb ? [...tb.querySelectorAll('tbody tr')].map(tr => tr.innerText.replace(/\s+/g, ' ').trim()) : null; });
     r.popupStillOpen = await page.locator('.modal.show').filter({ visible: true }).count() > 0;
-    if (r.popupStillOpen) { r.popupMessages = norm((await pageMessages(page)).join(' | ')).slice(0, 400); await page.locator('.modal.show').last().getByRole('button', { name: /Cancel|Close/ }).first().click().catch(() => {}); }
+    if (r.popupStillOpen) { r.popupMessages = norm((await pageMessages(page)).join(' | ')).slice(0, 400); await modal.getByRole('button', { name: /Cancel|Close/ }).first().click().catch(() => {}); await t.dismiss(); }
     await t.snap(key, 'mortgagee-added');
     const row = page.locator('table tbody tr').filter({ hasText: 'WBX Test Bank' }).first();
     if (await row.isVisible().catch(() => false)) {

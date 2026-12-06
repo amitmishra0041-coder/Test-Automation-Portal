@@ -370,7 +370,7 @@ test('CA Submission', async ({ page }, testInfo) => {
       await crAddExpected('Vehicle additional coverages - Special type');
       await safeClick(page.getByRole('button', { name: 'Save Vehicle ' }));
       await crSnap('Vehicles - Special type');
-      trackMilestone('Vehicles Page: Special type Vehicle Added');
+      await trackMilestone('Vehicles Page: Special type Vehicle Added');
     };
     try {
       try { await runSpecialOnce(false); }
@@ -667,7 +667,7 @@ test('CA Submission', async ({ page }, testInfo) => {
     crPool.push(...fresh, ...after);
     const ms = global.testData.milestones;
     const k = ms.findIndex((m) => m.name === 'Auto Dealers - Location Added');
-    trackMilestone('Auto Dealers - Location Added (redone on the existing submission)');
+    await trackMilestone('Auto Dealers - Location Added (redone on the existing submission)');
     if (k >= 0) ms.splice(k, 1, ms.pop());
     global.testData.status = 'PASSED';
     global.testData.error = undefined;
@@ -863,6 +863,8 @@ test('CA Submission', async ({ page }, testInfo) => {
     currentStepStartTime = new Date();
     waitBudgetMs         = 0;
   }
+  // Case Automation hook: an approved/pending check can pause at a milestone, probe the page and record evidence
+  { const _tm = trackMilestone; trackMilestone = (n, s, d) => { _tm(n, s, d); return require('./helpers/caseAuto/hook').atMilestone(page, n, 'CA'); }; }
 
   async function clickTextItem(text) {
     const gridItem = page.getByRole('gridcell', { name: text }).first();
@@ -1392,7 +1394,7 @@ test('CA Submission', async ({ page }, testInfo) => {
     await safeClick(page.getByRole('button', { name: 'Finish ' }));
     await page.waitForLoadState('domcontentloaded');
     await dismissStatusModal();
-    trackMilestone('Commercial Auto Product Eligibility Completed');
+    await trackMilestone('Commercial Auto Product Eligibility Completed');
 
     // Prior carrier
     // Was a hardcoded selectOption('Progressive') - not guaranteed to exist
@@ -1443,7 +1445,7 @@ test('CA Submission', async ({ page }, testInfo) => {
       await crSnap('Policy Details');
     }
     await safeNextClick();
-    trackMilestone('Policy Details Entered');
+    await trackMilestone('Policy Details Entered');
 
     // Capture quote number from header
     try {
@@ -1459,7 +1461,7 @@ test('CA Submission', async ({ page }, testInfo) => {
 
     // CA details page
     await safeNextClick();
-    trackMilestone('Commercial Auto - Details');
+    await trackMilestone('Commercial Auto - Details');
     await page.waitForLoadState('domcontentloaded');
     await dismissStatusModal();
 
@@ -1483,13 +1485,13 @@ test('CA Submission', async ({ page }, testInfo) => {
     await crSnap('Commercial Auto - Coverage');
     await crExercise('Commercial Auto - Coverage');
     await safeNextClick();
-    trackMilestone('Commercial Auto - Coverage');
+    await trackMilestone('Commercial Auto - Coverage');
 
     await crSnap('Commercial Auto - Additional Coverage (before adding)');
     if (caRefreshOn) await crAddExpected('Commercial Auto - Additional Coverage'); else await processAllAddCoverageButtons(page, { onModal: crCaptureModal });
     await crSnap('Commercial Auto - Additional Coverage (after adding)');
     await safeNextClick();
-    trackMilestone('Commercial Auto - Additional Coverage');
+    await trackMilestone('Commercial Auto - Additional Coverage');
 
     await dismissStatusModal();
 
@@ -1576,11 +1578,11 @@ test('CA Submission', async ({ page }, testInfo) => {
     await closeNoAddressModal();
 
     await safeNextClick();
-    trackMilestone('Locations page Loaded');
+    await trackMilestone('Locations page Loaded');
 
     // ── State specific info ─────────────────────────────────────────────────────
     await safeNextClick();
-    trackMilestone('State specific info - Details tab');
+    await trackMilestone('State specific info - Details tab');
     await crSnap('State specific info - Details');
     await crSetHiredNonOwned();
 
@@ -1625,7 +1627,7 @@ test('CA Submission', async ({ page }, testInfo) => {
     await crExercise('State specific info - Hired Auto', { only: /^Hired Auto/i });
     await crSetHiredNonOwned();
     await safeNextClick();
-    trackMilestone('State specific info - Coverages');
+    await trackMilestone('State specific info - Coverages');
     await crSnap('State specific info - Additional coverages');
     await crAddExpected('State specific info - Additional coverages');
     await safeNextClick();
@@ -1643,12 +1645,12 @@ test('CA Submission', async ({ page }, testInfo) => {
         await page.waitForLoadState('domcontentloaded').catch(() => {});
       }
     }
-    trackMilestone('State specific info - Additional coverages');
+    await trackMilestone('State specific info - Additional coverages');
 
     // Auto Dealers has its own tab (dealer locations: class + coverage type) before Vehicles.
     if (caRefreshOn && caRefreshLob === 'AUTO_DEALERS') {
       await addDealerLocation();
-      trackMilestone('Auto Dealers - Location Added');
+      await trackMilestone('Auto Dealers - Location Added');
     }
 
     // ── Vehicles - Private passenger ────────────────────────────────────────────
@@ -1698,7 +1700,7 @@ test('CA Submission', async ({ page }, testInfo) => {
     await crAddExpected('Vehicle additional coverages - Private passenger');
     await safeClick(page.getByRole('button', { name: 'Save Vehicle ' }));
     await crSnap('Vehicles - Private passenger');
-    trackMilestone('Vehicles Page: Private passenger Vehicle Added');
+    await trackMilestone('Vehicles Page: Private passenger Vehicle Added');
     } else {
       console.log(`${testState}: Private Passenger vehicles may not be written in ${testState} - adding the Truck only`);
     }
@@ -1757,7 +1759,7 @@ test('CA Submission', async ({ page }, testInfo) => {
     await crAddExpected('Vehicle additional coverages - Truck');
     await safeClick(page.getByRole('button', { name: 'Save Vehicle ' }));
     await crSnap('Vehicles - Truck');
-    trackMilestone('Vehicles Page: Truck Vehicle Added');
+    await trackMilestone('Vehicles Page: Truck Vehicle Added');
     await crAddSpecialTypeVehicle();
 
     // Vehicles Next can be refused with an "Errors" box (missing "Losses Covered" / "Deductible Type" on a vehicle):
@@ -1777,7 +1779,7 @@ test('CA Submission', async ({ page }, testInfo) => {
 
     if (caRefreshOn) await addDriver();
     await safeClick(page.locator('#btn_CLAutoDrivers_Next'));
-    trackMilestone('Drivers Page');
+    await trackMilestone('Drivers Page');
     // Warning box after Drivers ("More power units exist than drivers. Please Review.") - informational, close it.
     const driversWarn = page.locator('.modal.show').filter({ hasText: 'Attention' }).first();
     if (await driversWarn.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false)) {
@@ -1790,7 +1792,7 @@ test('CA Submission', async ({ page }, testInfo) => {
 
     await crSnap('Symbols');
     await safeClick(page.locator('#btn_CLAutoSymbols_Next'));
-    trackMilestone('Symbols Page');
+    await trackMilestone('Symbols Page');
 
     await page.locator('#dgic-status-message').waitFor({ state: 'hidden', timeout: 150000 }).catch(() => {});
     await page.waitForTimeout(2000);
@@ -1820,7 +1822,7 @@ test('CA Submission', async ({ page }, testInfo) => {
       }
     } catch (e) { console.log('Error capturing quote number:', e.message); }
 
-    trackMilestone('Quote Rated Successfully', 'PASSED', `Quote #: ${quoteNumber}`);
+    await trackMilestone('Quote Rated Successfully', 'PASSED', `Quote #: ${quoteNumber}`);
     global.testData.quoteNumber = quoteNumber;
     saveTestData();
 
