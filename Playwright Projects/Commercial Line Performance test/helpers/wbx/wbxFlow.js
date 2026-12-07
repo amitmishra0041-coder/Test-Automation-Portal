@@ -123,8 +123,14 @@ async function toRiskDetails(page, t, key) {
     const v = await prior.evaluate(el => (Array.from(el.options).find(o => o.value && o.value.trim()) || {}).value);
     if (v) await prior.selectOption(v);
   }
-  await t.clickBtn('Next'); await t.dismiss();
-  await t.clickBtn('Next'); await t.dismiss();
+  // QA is slower than TEST and can show a warning pop-up (e.g. "Service Line Coverage ... removed") that swallows a click:
+  // keep pressing Next (max 5) until Risk Details (CLBOPLiteLocation) loads, waiting for each page change.
+  for (let i = 0; i < 5 && !/CLBOPLiteLocation/i.test(page.url()); i++) {
+    const before = page.url();
+    await t.clickBtn('Next'); await t.dismiss();
+    await page.waitForURL(u => String(u) !== before, { timeout: 30000 }).catch(() => {});
+    await page.waitForLoadState('domcontentloaded').catch(() => {}); await t.dismiss();
+  }
   return /CLBOPLiteLocation/i.test(page.url());
 }
 

@@ -2497,7 +2497,7 @@
     renderWbxChips();
     var stSel = document.getElementById('wbxStatusState');
     if (!stSel.options.length) stSel.innerHTML = '<option value="">All states</option>' + (config.policy.wbx.states || []).map(function (s) { return '<option>' + caEsc(s) + '</option>'; }).join('');
-    fetch('/api/wbx/status?env=test&state=' + encodeURIComponent(stSel.value)).then(function (r) { return r.json(); }).then(function (b) {
+    fetch('/api/wbx/status?env=' + wbxRunEnv + '&state=' + encodeURIComponent(stSel.value)).then(function (r) { return r.json(); }).then(function (b) {
       wbxData = b; var groups = b.groups || [];
       // totals across the groups' latest runs (same tiles as OneInc)
       var T = { all: 0, PASS: 0, FAIL: 0, BLOCKED: 0, PARTIAL: 0, NOT_AUTOMATED: 0 };
@@ -2557,10 +2557,10 @@
   document.getElementById('wbxFText').addEventListener('input', renderWbxGroup);
   document.getElementById('wbxStatusRefresh').addEventListener('click', loadWbxStatus);
   document.getElementById('wbxStatusState').addEventListener('change', function () { wbxOpen = {}; loadWbxStatus(); });
-  var wbxRunState = 'PA';
+  var wbxRunState = 'PA', wbxRunEnv = 'test';
   function renderWbxChips() {
     var env = document.getElementById('wbxEnvChips'); env.innerHTML = '';
-    var c = chip('TEST', true); c.title = 'WB Express runs on TEST'; env.appendChild(c);
+    ['test', 'qa'].forEach(function (e) { var c = chip(e.toUpperCase(), wbxRunEnv === e); c.title = 'Run WB Express and show results on ' + e.toUpperCase(); c.addEventListener('click', function () { if (wbxRunEnv === e) return; wbxRunEnv = e; wbxOpen = {}; wbxSel = null; loadWbxStatus(); }); env.appendChild(c); });
     var box = document.getElementById('wbxStateChips'), hid = document.getElementById('wbxStatusState'); box.innerHTML = '';
     (config.policy.wbx.states || []).forEach(function (st) {
       var ch = chip(st, wbxRunState === st);
@@ -2572,7 +2572,7 @@
   function wbxRun(groups) {
     if (!groups.length) { document.getElementById('wbxError').textContent = 'Nothing to run.'; return; }
     document.getElementById('wbxError').textContent = '';
-    policy.lobs = new Set(groups); policy.states = new Set([wbxRunState]); policy.envs = new Set(['test']);
+    policy.lobs = new Set(groups); policy.states = new Set([wbxRunState]); policy.envs = new Set([wbxRunEnv]);
     renderPolicyLobs(); renderPolicyStates(); renderPolicyEnvs(); updatePolicyPreview();
     document.getElementById('policyRunBtn').click();
   }
@@ -2581,7 +2581,7 @@
   document.getElementById('wbxRerunGroupBtn').addEventListener('click', function () { if (wbxSel) wbxRun([wbxSel]); });
   document.getElementById('wbxStopBtn').addEventListener('click', function () { document.getElementById('policyStopBtn').click(); });
   document.getElementById('wbxRefreshBtn').addEventListener('click', loadWbxStatus);
-  // "Run this group": fill the selector above with this group + the shown state (PA when "All states") + TEST, then run
+  // "Run this group": fill the selector above with this group + the shown state (PA when "All states") + the chosen env (TEST/QA), then run
   document.getElementById('wbxRunGroupBtn').addEventListener('click', function () {
     if (!wbxSel) return;
     wbxRun([wbxSel]);

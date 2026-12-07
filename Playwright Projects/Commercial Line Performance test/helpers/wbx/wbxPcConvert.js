@@ -7,7 +7,7 @@ const BUSOPS = 'input[name$="AccountInfoInputSet-CommercialInputSet-BusOps"], te
 
 async function pcOpen(context, sub, url) {
   const pc = await context.newPage(); pc.setDefaultTimeout(30000);
-  await pc.goto(url || PC_URL);
+  await pc.goto(url || PC_URL, { timeout: 90000 }); // QA PolicyCenter's first load can take >30s
   const user = pc.getByRole('textbox', { name: 'Username' });
   if (await user.waitFor({ state: 'visible', timeout: 15000 }).then(() => true).catch(() => false)) {
     await user.fill('amitmish'); await pc.getByRole('textbox', { name: 'Password' }).fill('gw'); await pc.getByRole('textbox', { name: 'Password' }).press('Enter');
@@ -80,15 +80,24 @@ async function wbOpen(page, t, key, origin, st, sub, name) {
   else {
     await page.goto(st.dashUrl || (origin + '/crystal.aspx?p=CLdashboard.aspx&bs=c')).catch(() => {});
     await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(5000); await t.dismiss();
-    await page.locator('#txtQuoteNumber').fill(sub).catch(() => {}); await page.locator('#btn_Search').click().catch(() => {}); await page.waitForTimeout(5000);
+    await page.locator('#txtQuoteNumber').fill(sub).catch(() => {}); await page.locator('#btn_Search').click().catch(() => {});
+    await page.locator('#tblClients tbody tr a').first().waitFor({ state: 'visible', timeout: 45000 }).catch(() => {}); await page.waitForTimeout(1500); // QA search is slower
     const acct = page.locator('#tblClients tbody tr').first();
     await t.snap(key, name + '-dashboard');
     const link = acct.locator('a').filter({ hasNotText: /Add Quote/i }).first();
     await (await link.isVisible().catch(() => false) ? link : acct.locator('td').first()).click().catch(() => {});
+    // QA: the name link can open a preview card instead of Client Summary - try the row's other links / a double-click
+    const cands = [acct.locator('td').nth(4).locator('a, i, svg, img, span').first(), acct.locator('td').first(), acct.locator('td').nth(1)];
+    for (const c of cands) {
+      await page.waitForURL(/ClientSummary/i, { timeout: 8000 }).catch(() => {});
+      if (/ClientSummary/i.test(page.url())) break;
+      if (await c.isVisible().catch(() => false)) await c.dblclick().catch(() => {});
+    }
   }
   await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000); await t.dismiss();
   if (!st.csUrl && /ClientSummary/i.test(page.url())) { st.csUrl = page.url(); st.ck = (page.url().match(/[?&]ck=(\d+)/) || [])[1] || null; }
   const row = page.locator('#tblQuotes tbody tr').filter({ hasText: sub }).first();
+  await row.waitFor({ state: 'visible', timeout: 45000 }).catch(() => {});
   const r = { rowStatus: (await row.innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200) };
   const open = row.locator('[title="Open the Quote"]').first();
   if (!(await open.isVisible().catch(() => false))) { r.error = 'Open the Quote not found for ' + sub; await t.snap(key, name + '-summary'); return r; }
