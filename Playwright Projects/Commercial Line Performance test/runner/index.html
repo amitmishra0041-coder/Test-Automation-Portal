@@ -976,7 +976,7 @@
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
         <button class="run" id="bcDocsRefreshBtn">Refresh from S3</button>
         <span class="hint" id="bcDocsStatus">Loading&hellip;</span>
-        <span class="info-dot" tabindex="0" aria-label="More info">i<span class="tooltip-bubble">Refresh signs in to the S3 admin tool with the shared session, downloads any new PDF from BillingCenter &gt; Inbound Pending &gt; smartcomm &gt; output &gt; output &gt; archive &gt; processing, reads it and files it under its template on V:Amit IntSmartCommBillingCenter-Templates. The same refresh then pulls the request payloads (BillingCenter &gt; outbound-files &gt; smartcomm &gt; input) and files them by event on V:Amit IntSmartCommBillingCenter-Payloads; each PDF links to its payload. Already-downloaded files are skipped, so a refresh takes a few minutes.</span></span>
+        <span class="info-dot" tabindex="0" aria-label="More info">i<span class="tooltip-bubble">Refresh signs in to the S3 admin tool with the shared session, downloads any new PDF from BillingCenter &gt; Inbound Pending &gt; smartcomm &gt; output &gt; output &gt; archive &gt; processing, reads it and files it under its template on S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\SmartComm\BillingCenter-Templates. The same refresh then pulls the request payloads (BillingCenter &gt; outbound-files &gt; smartcomm &gt; input) and files them by event on S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\SmartComm\BillingCenter-Payloads; each PDF links to its payload. Already-downloaded files are skipped, so a refresh takes a few minutes.</span></span>
       </div>
       <input type="text" id="bcDocsFilter" placeholder="Filter by template, file name or subject" autocomplete="off" style="margin-top:12px" />
       <div id="bcDocsList" style="margin-top:10px"></div>
@@ -1545,7 +1545,7 @@
     a.setAttribute('href', href + (href.indexOf('?') < 0 ? '?' : '&') + 'rt=' + encodeURIComponent(reportRt));
   }, true);
 
-  // OneInc Word documents: the desktop app opens the file on V: directly (a browser download lands in Downloads as
+  // OneInc Word documents: the desktop app opens the file on S: directly (a browser download lands in Downloads as
   // "<id> (2).docx", which Word refused to open for the team, 2026-10-28); the shared web Runner still downloads it.
   document.addEventListener('click', function (ev) {
     var a = ev.target && ev.target.closest ? ev.target.closest('a.oi-open') : null;
@@ -2157,7 +2157,7 @@
   showIdentity();
   if (document.getElementById('tab-home').classList.contains('active')) loadHome();
 
-  // ── Admin tab (owner-only; reads/writes the shared admin config on V: via /api/admin) ──
+  // ── Admin tab (owner-only; reads/writes the shared admin config on S: via /api/admin) ──
   var adminState = { suites: [], grants: {}, defaultTools: [], envUrls: {} };
   function loadAdmin() {
     fetch('/api/admin?email=' + encodeURIComponent(myEmail)).then(function (r) {
