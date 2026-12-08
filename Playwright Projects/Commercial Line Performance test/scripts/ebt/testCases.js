@@ -143,9 +143,7 @@ function readThisWeek(file = casesPath(), now = new Date()) {
 // names the reporter ("Last, First" in the tracker).
 const DEFECTS_SHEET = 'EBT Defects';
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
-const lockedBy = (file) => {
-  try { const b = fs.readFileSync(path.join(path.dirname(file), `~$${path.basename(file)}`)); return b.slice(1, 1 + b[0]).toString('latin1').trim() || 'someone'; } catch { return null; }
-};
+const lockedBy = (file) => require('./excelLock').lockOwner(file); // ignores stale ~$ lock files
 
 function departmentOf(reporter, teams) {
   const [last = '', rest = ''] = String(reporter || '').split(',').map((s) => s.trim());

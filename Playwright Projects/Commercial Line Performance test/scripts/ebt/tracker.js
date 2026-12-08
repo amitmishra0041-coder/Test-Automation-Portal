@@ -35,18 +35,8 @@ const textOf = (xml) => xmlUnescape((xml.match(/<t[^>]*>[\s\S]*?<\/t>/g) || []).
 
 // Excel's own lock file ("~$name.xlsx") sits next to a workbook someone has open; its owner name is a
 // length-prefixed string at byte 1.
-function lockOwner(file) {
-  const lock = path.join(path.dirname(file), `~$${path.basename(file).slice(2)}`);
-  const lock2 = path.join(path.dirname(file), `~$${path.basename(file)}`);
-  for (const l of [lock2, lock]) {
-    try {
-      const b = fs.readFileSync(l);
-      const n = b[0]; const name = b.slice(1, 1 + n).toString('latin1').trim();
-      return name || 'someone';
-    } catch { /* no lock */ }
-  }
-  return null;
-}
+// Stale lock files (common on the S: ShareFile drive) are ignored — see excelLock.js.
+function lockOwner(file) { return require('./excelLock').lockOwner(file); }
 
 async function open(file) {
   const zip = await JSZip.loadAsync(fs.readFileSync(file));
