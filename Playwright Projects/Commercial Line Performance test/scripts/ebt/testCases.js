@@ -12,8 +12,10 @@ const XLSX = require('xlsx');
 
 // Shared copy on the team drive (so the Runner works for everyone); the owner's Desktop copy only if V: isn't there.
 const SHARED_CASES = 'S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\EBT\\Test cases\\Claims EBT Test cases.xlsx';
-const casesPath = () => process.env.EBT_CASES_PATH || (fs.existsSync(SHARED_CASES) ? SHARED_CASES
-  : path.join(os.homedir(), 'Desktop', 'EBT PPT', 'EBT Test cases', 'Claims EBT Test cases.xlsx'));
+// V: is the live copy the teams update (from 12/3); the old S: copy only if V: isn't reachable.
+const LIVE_CASES = 'V:\\Amit Int\\EBT\\Test cases\\Claims EBT Test cases.xlsx';
+const casesPath = () => process.env.EBT_CASES_PATH || [LIVE_CASES, SHARED_CASES].find((f) => fs.existsSync(f)) || (
+  path.join(os.homedir(), 'Desktop', 'EBT PPT', 'EBT Test cases', 'Claims EBT Test cases.xlsx'));
 const KEYS = ['completed', 'issue', 'inProgress', 'blocked', 'notStarted'];
 
 function statusKey(s) {
