@@ -25,7 +25,7 @@ const runsFor = (state, lob) => fs.readdirSync(batchRoot).sort().map((b) => path
   return { log, doc: doc && fs.existsSync(doc) ? doc : '', v, rated, err };
 }).filter((r) => r.doc);
 
-const shareDir = path.join(arg('share', String.raw`V:\Amit Int\CARefresh\Results`), arg('share-date', '') || new Date().toISOString().slice(0, 10)); // --share-date: one folder for a multi-day batch
+const shareDir = path.join(arg('share', String.raw`S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\CARefresh\Results`), arg('share-date', '') || new Date().toISOString().slice(0, 10)); // --share-date: one folder for a multi-day batch
 // --validated-only 1 (11/07): only the documents scripts/runCaRefreshValidated.js published to the share (each run checked before
 // publishing); a state + line with none there is listed as not validated, and nothing is copied to the share.
 const validatedOnly = arg('validated-only', '0') === '1';

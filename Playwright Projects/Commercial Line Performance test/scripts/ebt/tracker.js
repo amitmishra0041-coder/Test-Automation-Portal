@@ -17,7 +17,7 @@ const JSZip = require('jszip');
 const DEFAULT_TRACKER = 'S:\\Shared Folders\\Guidewire Cloud Initiative\\QA\\EBT\\GW CC-CM Cloud Migration EBT Feedback Tracker.xlsx';
 // S: is a Citrix ShareFile drive only the owner has. Everyone else reads a mirror on the team drive, refreshed by the
 // owner's Runner every time it reads or saves the real tracker. The mirror is read-only: saves there are refused.
-const MIRROR = process.env.EBT_TRACKER_MIRROR || 'V:\\Amit Int\\EBT\\Tracker\\GW CC-CM Cloud Migration EBT Feedback Tracker.xlsx';
+const MIRROR = process.env.EBT_TRACKER_MIRROR || 'S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\EBT\\Tracker\\GW CC-CM Cloud Migration EBT Feedback Tracker.xlsx';
 const trackerPath = () => process.env.EBT_TRACKER_PATH || (fs.existsSync(DEFAULT_TRACKER) || !fs.existsSync(MIRROR) ? DEFAULT_TRACKER : MIRROR);
 function refreshMirror(file) {
   if (file === MIRROR) return;

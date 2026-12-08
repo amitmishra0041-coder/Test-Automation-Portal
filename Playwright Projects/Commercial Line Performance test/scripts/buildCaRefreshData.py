@@ -3,14 +3,14 @@
   - the Donegal Commercial Auto product model (Coverages + Coverage Term Options sheets)
 
   python -I scripts/buildCaRefreshData.py "<test cases.xlsx>" "<product model.xlsx>"
-Defaults to the V:\\Amit Int\\CARefresh copies. Offline; re-run whenever either workbook changes.
+Defaults to the S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\CARefresh copies. Offline; re-run whenever either workbook changes.
 """
 import json, os, re, sys, warnings
 import openpyxl
 
 warnings.filterwarnings('ignore')
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = r'V:\Amit Int\CARefresh'
+SRC = r'S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\CARefresh'
 TC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(SRC, 'ABP-1775_CA Refresh Docs - Batch 2.xlsx')
 PM = sys.argv[2] if len(sys.argv) > 2 else os.path.join(SRC, 'Donegal Commercial Auto Product Model _SBT_OCP_v1.0.xlsx')
 OUT = os.path.join(HERE, '..', 'helpers', 'caRefreshData.json')

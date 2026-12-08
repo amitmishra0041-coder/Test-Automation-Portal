@@ -33,7 +33,7 @@ test('WB Express cases', async ({ page: basePage }) => {
   const ev = {}; const observations = []; const submissions = [];
   const log = m => console.log(m);
   // live progress for the Runner board: one small JSON per group on the team share (and locally), rewritten per scenario
-  const PROG_DIRS = [OUT, process.env.WBX_SHARE_DIR || (fs.existsSync('V:/Amit Int/WB Express') ? 'V:/Amit Int/WB Express/results' : null)].filter(Boolean);
+  const PROG_DIRS = [OUT, process.env.WBX_SHARE_DIR || (fs.existsSync('S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express') ? 'S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express/results' : null)].filter(Boolean);
   const progStart = new Date().toISOString();
   let progStep = '', stepStarted = '';
   const wbxProgress = (step, done = false) => { if (step !== progStep) { progStep = step; stepStarted = new Date().toISOString(); } for (const d of PROG_DIRS) try { fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, `progress_${groupKey}_${env}_${state}.json`), JSON.stringify({ group: groupKey, env, state, started: progStart, updated: new Date().toISOString(), step, stepStarted, index: scenarios.indexOf(step) + 1, total: scenarios.length, scenarios, done, host: require('os').hostname() })); } catch (e) { /* share offline */ } };
@@ -371,7 +371,7 @@ test('WB Express cases', async ({ page: basePage }) => {
   // WBX_MERGE=1 with WBX_SCENARIOS=<subset>: rerun only some scenarios and fold them into the latest FULL run of this
   // group/env/state - cases this subset could not judge keep the full run's verdict + evidence (copied into this run folder).
   if (process.env.WBX_MERGE === '1') {
-    const SH = process.env.WBX_SHARE_DIR || 'V:/Amit Int/WB Express/results';
+    const SH = process.env.WBX_SHARE_DIR || 'S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express/results';
     const base = (() => { try { return fs.readdirSync(SH).filter(d => d.startsWith(`${groupKey}_${env}_`)).sort().reverse().map(d => { try { return { d, r: JSON.parse(fs.readFileSync(path.join(SH, d, 'results.json'), 'utf8')) }; } catch (e) { return null; } }).find(x => x && x.r.doc && String(x.r.state).toUpperCase() === state && (x.r.scenarios || []).length >= 8); } catch (e) { return null; } })();
     if (!base) log('WBX MERGE: no full run to merge into - writing this subset run as is');
     else {
@@ -400,7 +400,7 @@ test('WB Express cases', async ({ page: basePage }) => {
   const counts = {}; results.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
   fs.appendFileSync(path.join(OUT, 'history.jsonl'), JSON.stringify({ time: new Date().toISOString(), group: groupKey, story: g.story, label: g.label, env, state, counts, blocker: ev.main && ev.main.blocker || null, submissions: run.submissions, doc: docName }) + '\n');
   // publish to the team share (read by every teammate's Runner): run folder + Word document + history line
-  const SHARE = process.env.WBX_SHARE_DIR || (fs.existsSync('V:/Amit Int/WB Express') ? 'V:/Amit Int/WB Express/results' : null);
+  const SHARE = process.env.WBX_SHARE_DIR || (fs.existsSync('S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express') ? 'S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express/results' : null);
   if (SHARE) try {
     fs.mkdirSync(SHARE, { recursive: true });
     fs.cpSync(dir, path.join(SHARE, path.basename(dir)), { recursive: true });

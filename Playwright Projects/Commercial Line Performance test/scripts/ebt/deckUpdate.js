@@ -22,7 +22,7 @@ const { readProgress, readThisWeek } = require('./testCases');
 
 // Team drive first: decks there are found and written by everyone's Runner. The owner's Desktop folders still count
 // (newest deck wins), but the dated copy is always written to the team drive when it is reachable.
-const SHARED_DIR = process.env.EBT_SHARED_DECK_DIR || 'V:\\Amit Int\\EBT\\Status decks';
+const SHARED_DIR = process.env.EBT_SHARED_DECK_DIR || 'S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\EBT\\Status decks';
 const DEFAULT_DIR = process.env.EBT_DECK_DIR || path.join(os.homedir(), 'Desktop', 'EBT PPT');
 const STATUS_DIR = process.env.STATUS_DECK_DIR || path.join(os.homedir(), 'Desktop', 'CC Cloud', 'Status reporting');
 const DECK_RE = /^(CC )?(EBT Status Summary|QA_Sprint_Status|QA and EBT Status).*\.pptx$/i;

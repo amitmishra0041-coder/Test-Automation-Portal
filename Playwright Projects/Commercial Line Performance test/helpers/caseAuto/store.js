@@ -5,9 +5,9 @@
 // AI-written checks are code and live in the repo: helpers/caseAuto/pending/<STORY>/TC<n>.js until approved, then
 // helpers/caseAuto/approved/<STORY>/TC<n>.js (shipped to the team with release:code).
 const fs = require('fs'); const path = require('path');
-const SHARE = 'V:/Amit Int/Case Automation';
+const SHARE = 'S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/Case Automation';
 const LOCAL = path.join(__dirname, '..', '..', 'runtime-data', 'caseauto');
-const ROOT = process.env.CASEAUTO_DIR || (fs.existsSync('V:/Amit Int') ? SHARE : LOCAL);
+const ROOT = process.env.CASEAUTO_DIR || (fs.existsSync('S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit') ? SHARE : LOCAL);
 const CODE = { pending: path.join(__dirname, 'pending'), approved: path.join(__dirname, 'approved') };
 
 const safe = s => String(s || '').trim().toUpperCase().replace(/[^A-Z0-9_-]+/g, '_').slice(0, 40);

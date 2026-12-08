@@ -19,7 +19,7 @@ const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > -1 
 const ROOT = path.join(__dirname, '..');
 const RT = path.join(ROOT, 'runtime-data');
 const env = arg('env', 'test');
-const shareDir = path.join(arg('share', String.raw`V:\Amit Int\CARefresh\Results`), arg('share-date', new Date().toISOString().slice(0, 10)));
+const shareDir = path.join(arg('share', String.raw`S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\CARefresh\Results`), arg('share-date', new Date().toISOString().slice(0, 10)));
 const pairs = (arg('pairs', '') || DATA.states.flatMap((s) => [`${s}:BUSINESS_AUTO`, `${s}:AUTO_DEALERS`]).join(',')).split(',').filter(Boolean);
 const outDir = path.join(RT, 'ca-refresh', 'validated', new Date().toISOString().replace(/[:.]/g, '-'));
 const progress = path.join(outDir, 'progress.txt');

@@ -197,14 +197,14 @@ const S3_DOWNLOADS_DIR = path.join(CLAIMS_DIR, 'results', 's3Downloads');
 // SmartCOMM tool, "BillingCenter documents" view: scripts/sortBcSmartCommPdfs.js pulls every BC SmartCOMM PDF from
 // S3 (Inbound Pending > smartcomm > output > output > archive > processing) and files it per template on the team drive.
 const BC_DOCS_SCRIPT = path.join(CLAIMS_DIR, 'scripts', 'sortBcSmartCommPdfs.js');
-const BC_DOCS_DIR = process.env.BC_SORT_OUT || 'V:\\Amit Int\\SmartComm\\BillingCenter-Templates';
+const BC_DOCS_DIR = process.env.BC_SORT_OUT || 'S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\SmartComm\\BillingCenter-Templates';
 // The same refresh also files the request payloads (scripts/sortBcPayloadsByEvent.js) by eventName; a payload has
 // the same guid as its PDF, so each document links to the XML it was generated from.
 const BC_REFRESH_SCRIPT = path.join(CLAIMS_DIR, 'scripts', 'refreshBcDocsAndPayloads.js');
-const BC_PAYLOAD_DIR = process.env.BC_PAYLOAD_OUT || 'V:\\Amit Int\\SmartComm\\BillingCenter-Payloads';
+const BC_PAYLOAD_DIR = process.env.BC_PAYLOAD_OUT || 'S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\SmartComm\\BillingCenter-Payloads';
 const S3_ESTABLISH_SESSION_SCRIPT = path.join(CLAIMS_DIR, 'scripts', 'establishS3Session.js');
 // OneInc payment test designs (ClaimCenter-Automation's helpers/oneInc + scripts/runOneInc.js). The workbooks and
-// the AutomationResults folder live under ONEINC_DIR (default V:\Amit Int\OneInc, the team share).
+// the AutomationResults folder live under ONEINC_DIR (default S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\OneInc, the team share).
 const ONEINC_SCRIPT = path.join(CLAIMS_DIR, 'scripts', 'runOneInc.js');
 const ONEINC_TIERS = ['test', 'dev'];
 function oneIncModule(name) { return require(path.join(CLAIMS_DIR, 'helpers', 'oneInc', name)); }
@@ -835,7 +835,7 @@ app.get('/api/caRefresh/runs', (req, res) => {
 // WB Express results live on the team share (every teammate's Runner reads it) and in the local runtime-data/wbx
 // (runs made on this machine). Both are read; the share wins when the same run folder is in both.
 const WBX_DIR = path.join(POLICY_DIR, 'runtime-data', 'wbx');
-const WBX_SHARE_DIR = process.env.WBX_SHARE_DIR || 'V:/Amit Int/WB Express/results';
+const WBX_SHARE_DIR = process.env.WBX_SHARE_DIR || 'S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express/results';
 const wbxDirs = () => [WBX_SHARE_DIR, WBX_DIR].filter(d => { try { return fs.statSync(d).isDirectory(); } catch (e) { return false; } });
 const wbxStatic = { setHeaders: (res, file) => { if (/\.docx$/i.test(file)) res.setHeader('Content-Disposition', `attachment; filename="${path.basename(file)}"`); } };
 app.use('/reports/wbx', express.static(WBX_SHARE_DIR, wbxStatic), express.static(WBX_DIR, wbxStatic));

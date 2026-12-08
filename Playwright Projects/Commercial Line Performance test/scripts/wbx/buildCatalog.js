@@ -1,4 +1,4 @@
-// Parse the WB Express QA test-design workbooks (V:\Amit Int\WB Express) into helpers/wbx/wbxCases.json:
+// Parse the WB Express QA test-design workbooks (S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\WB Express) into helpers/wbx/wbxCases.json:
 // one entry per test case with its section, name, pre-condition and steps (step, expected).
 const XLSX = require('xlsx'); const fs = require('fs'); const path = require('path');
 const { GROUPS } = require('../../helpers/wbx/wbxGroups');

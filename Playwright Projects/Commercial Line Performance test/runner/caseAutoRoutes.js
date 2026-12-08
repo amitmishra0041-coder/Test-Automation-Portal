@@ -42,7 +42,7 @@ module.exports = function caseAutoRoutes(app, { isAdmin }) {
   // screenshots referenced by results: only from the WB Express / Case Automation folders
   app.get('/api/caseauto/shot', (req, res) => {
     const f = path.resolve(String(req.query.f || ''));
-    const okRoots = ['V:/Amit Int/WB Express', store.ROOT, path.join(ROOT, 'runtime-data')].map(r => path.resolve(r).toLowerCase());
+    const okRoots = ['S:/Shared Folders/Policy Center Initiative/Quality Assurance/Amit/WB Express', store.ROOT, path.join(ROOT, 'runtime-data')].map(r => path.resolve(r).toLowerCase());
     if (!/\.png$/i.test(f) || !okRoots.some(r => f.toLowerCase().startsWith(r)) || !fs.existsSync(f)) return res.status(404).end();
     res.sendFile(f);
   });

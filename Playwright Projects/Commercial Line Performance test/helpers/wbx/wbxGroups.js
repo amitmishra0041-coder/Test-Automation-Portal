@@ -1,9 +1,9 @@
-// WB Express groups - one per QA test-design workbook in V:\Amit Int\WB Express.
+// WB Express groups - one per QA test-design workbook in S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\WB Express.
 // naics: code used for the in-group submission; otherNaics: a code outside every WBX group (standard BOP cases).
 // groupQuestions: account-level underwriting questions the workbook says this NAICS group adds (text snippets).
 // fatal: [snippet, answer] pairs the workbook lists as fatal (decline) responses for this group.
 const path = require('path');
-const WBX_DIR = process.env.WBX_DESIGN_DIR || 'V:\\Amit Int\\WB Express';
+const WBX_DIR = process.env.WBX_DESIGN_DIR || 'S:\\Shared Folders\\Policy Center Initiative\\Quality Assurance\\Amit\\WB Express';
 
 const GROUPS = {
   AUTO_SERVICES: {

@@ -19,7 +19,7 @@ const lobs = pairs.length ? [...new Set(pairs.map((x) => x[1]))] : lobsDefault;
 const env = arg('env', 'test');
 const until = arg('until', 'RATING'); // RATING | ISSUANCE
 const sendEmail = arg('email', '1') !== '0';
-const shareRoot = arg('share', String.raw`V:\Amit Int\CARefresh\Results`) === '0' ? '' : arg('share', String.raw`V:\Amit Int\CARefresh\Results`);
+const shareRoot = arg('share', String.raw`S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\CARefresh\Results`) === '0' ? '' : arg('share', String.raw`S:\Shared Folders\Policy Center Initiative\Quality Assurance\Amit\CARefresh\Results`);
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 const outDir = path.join(ROOT, 'runtime-data', 'ca-refresh', 'batch', stamp);
 fs.mkdirSync(outDir, { recursive: true });
