@@ -10,7 +10,10 @@ const { fillRiskDetails } = require('./wbxRiskDetails');
 
 function tools(page, dir, ev, log) {
   let n = 0;
-  const snap = async (key, name) => { const d = await snapshot(page, dir, String(++n).padStart(2, '0') + '-' + name); d.file = require('path').join(dir, String(n).padStart(2, '0') + '-' + name.replace(/[^\w.-]+/g, '_') + '.png'); ev[key] = ev[key] || {}; ev[key][name] = d; return d; };
+  const snap = async (key, name) => { const nm = String(++n).padStart(2, '0') + '-' + name; let d = await snapshot(page, dir, nm);
+    // the page can be mid-reload (body null) on slower environments - wait and capture again (max 3 tries)
+    for (let i = 0; i < 3 && d && d.error; i++) { await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(3000); d = await snapshot(page, dir, nm); }
+    d.file = require('path').join(dir, String(n).padStart(2, '0') + '-' + name.replace(/[^\w.-]+/g, '_') + '.png'); ev[key] = ev[key] || {}; ev[key][name] = d; return d; };
   const attention = [];
   const dismiss = async () => {
     for (let i = 0; i < 6; i++) {
@@ -146,6 +149,8 @@ async function walkToQuote(page, t, ev, key, { log }) {
     if (v) await prior.selectOption(v);
   }
   await t.clickBtn('Next'); await t.dismiss();
+  // QA renders the coverage-term dropdowns after the page loads - wait for them before reading the defaults
+  await page.waitForFunction(() => document.querySelectorAll('select').length >= 6 && [...document.querySelectorAll('select')].some(x => /1,000,000/.test(x.options[x.selectedIndex] ? x.options[x.selectedIndex].text : '')), null, { timeout: 30000 }).catch(() => {});
   await t.snap(key, 'businessowners');
   await t.clickBtn('Next'); await t.dismiss();
   await t.snap(key, 'risk-details');

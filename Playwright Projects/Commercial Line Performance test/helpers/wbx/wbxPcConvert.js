@@ -141,4 +141,23 @@ async function pcConvert(page, t, ev, key, { log = console.log, policyCenterUrl 
   e.pcConvert = r; return r;
 }
 
-module.exports = { pcConvert, pcOpen, pcInfo, pcChange };
+
+// Read-only PolicyCenter snapshot of a submission (no edits, no lock): Policy Information, Businessowners, Locations,
+// Buildings and Classifications text + Portal Workflow Type - used to check WB -> PC sync, the WBX flag and field mapping.
+async function pcSnapshot(context, sub, url, shotDir) {
+  const r = { submission: sub, screens: {} }; let pc;
+  try {
+    pc = await pcOpen(context, sub, url); await pc.waitForTimeout(2000);
+    for (const name of ['Policy Information', 'Businessowners', 'Locations', 'Buildings and Classifications']) {
+      await pcNav(pc, name); r.screens[name] = (await pcText(pc)).slice(0, 20000);
+      if (shotDir) await pc.screenshot({ path: require('path').join(shotDir, 'pc-' + name.replace(/\W+/g, '-').toLowerCase() + '.png'), fullPage: true }).catch(() => {});
+    }
+    const pi = r.screens['Policy Information'] || '';
+    r.status = ((pi.match(/Submission \(([\w -]+)\)/) || [])[1] || '').trim();
+    r.workflow = ((pi.match(/Portal Workflow Type[ \t]*\n?[ \t]*([^\n]*)/) || [])[1] || '').trim();
+  } catch (e) { r.error = e.message.split('\n')[0]; }
+  if (pc) await pc.close().catch(() => {});
+  return r;
+}
+
+module.exports = { pcConvert, pcOpen, pcInfo, pcChange, pcSnapshot };

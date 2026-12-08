@@ -22,7 +22,17 @@ function scenarioGate(ev, k, what) { return ev[k] ? null : R('NOT_AUTOMATED', `$
 const RULES = [
   { re: /created if the eligibility checks are met AND answered account questions are non-fatal/i, fn: (ev, g) => {
       const m = ev.main || {}; if (!m.wbx) return R('FAIL', `Landed on ${m.landingPage || '?'} instead of the WriteBiz Express Policy Details page`, shot(ev, 'main', 'landing'));
-      return R('PARTIAL', 'Account-creation path verified: WBX submission created and landed on WriteBiz Express Policy Details. Add New Quote from Client Summary / WB landing page and the PolicyCenter WBX flag not run.', shot(ev, 'main', 'landing')); } },
+      const done = ['account creation -> WriteBiz Express Policy Details'], bad = [], open = [];
+      const gq = ev.addquote && ev.addquote.gridAddQuote;
+      if (gq && gq.productLines) (gq.wbx ? done : bad).push('WB landing-page Add Quote (BOP only) -> ' + (gq.landing || '?') + (gq.wbx ? '' : ' (expected WriteBiz Express)'));
+      else open.push('WB landing-page Add Quote not reached');
+      const cs = ev.addquote && ev.addquote.csBopOnly;
+      if (cs && cs.productLines) (cs.wbx ? done : bad).push('Client Summary Add New Quote (BOP only) -> ' + (cs.landing || '?') + (cs.wbx ? '' : ' (expected WriteBiz Express)'));
+      else open.push('Client Summary Add New Quote (BOP only) not run');
+      const pc = m.pc;
+      if (pc && !pc.error && pc.workflow) (/WB Express/i.test(pc.workflow) ? done : bad).push(`PolicyCenter Portal Workflow Type "${pc.workflow}"` + (/WB Express/i.test(pc.workflow) ? '' : ' (expected WB Express)'));
+      else open.push('PolicyCenter WBX flag not read' + (pc && pc.error ? ' (' + pc.error + ')' : ''));
+      return R(bad.length ? 'FAIL' : open.length ? 'PARTIAL' : 'PASS', (bad.length ? bad.join('; ') + '. ' : '') + 'Verified: ' + done.join('; ') + (open.length ? '. Not verified: ' + open.join('; ') : '') + '.', shot(ev, 'main', 'landing')); } },
   { re: /risk is rejected .* fatal response/i, fn: (ev, g) => scenarioGate(ev, 'decline', 'Fatal-answer') || (() => {
       if (!ev.decline.declined) return R('FAIL', `Fatal answer (${ev.decline.fatalAnswer}) did not decline the account`, shot(ev, 'decline', 'after-qualification'));
       const tried = (ev.fatal && ev.fatal.tried) || []; const notDeclined = tried.filter(x => !x.declined && !x.error); const errs = tried.filter(x => x.error);
@@ -202,7 +212,10 @@ const RULES = [
   { re: /add new Mortgagee by clicking on Add New button/i, fn: ev => mort(ev, p => { const q = p.popup || {}; const added = (p.afterAdd || []).some(r => /WBX Test Bank/.test(r));
       return [q.shown && !q.hasLocation && !q.hasBuilding && added, `Popup ${q.shown ? 'shown' : 'not shown'}; Location field ${q.hasLocation ? 'shown' : 'not shown'}; Building field ${q.hasBuilding ? 'shown' : 'not shown'}; added to grid: ${added}${p.popupMessages ? ' (popup messages: ' + p.popupMessages + ')' : ''}`, 'mortgagee-added']; }) },
   { re: /add existing Mortgagee by clicking on Add Existing/i, fn: ev => mort(ev, p => { const q = p.addExistingPopup || {}; const e = p.editPopup || {};
-      return [q.shown && !q.hasLocation && !q.hasBuilding && !e.hasLocation && !e.hasBuilding, `Add Existing popup ${q.shown ? 'shown' : 'not shown'} (Location ${q.hasLocation}, Building ${q.hasBuilding}); edit popup Location ${e.hasLocation}, Building ${e.hasBuilding}. Picking an existing contact not done.`, 'mortgagee-add-existing', true]; }) },
+      if (q.error) return [false, `Add Existing did not open the picker - WriteBiz showed: "${q.error}"`, 'mortgagee-add-existing'];
+      const okPopup = q.shown && !q.hasLocation && !q.hasBuilding && !e.hasLocation && !e.hasBuilding;
+      const picked = p.addExistingPicked ? `picked "${p.addExistingPicked}" - added to grid: ${p.addExistingAdded}` : 'no existing contact listed to pick';
+      return [okPopup && !!p.addExistingAdded, `Add Existing popup ${q.shown ? 'shown' : 'not shown'} (Location ${q.hasLocation}, Building ${q.hasBuilding}); edit popup Location ${e.hasLocation}, Building ${e.hasBuilding}; ${picked}.`, p.addExistingPicked ? 'mortgagee-add-existing-picked' : 'mortgagee-add-existing', okPopup && !p.addExistingPicked]; }) },
   { re: /added Mortgagee in the grid has Edit and Delete icons/i, fn: ev => mort(ev, p => [p.rowIcons && p.editPopup && p.deleted, `Row actions: ${(p.rowIcons || []).join(', ') || 'none'}; edit opened: ${!!p.editPopup}; deleted: ${p.deleted}`, 'mortgagee-edit']) },
 ];
 
@@ -273,8 +286,14 @@ function genericList(c, ev) {
       if (!cd || cd.error) return R('PARTIAL', listed + '. Card buttons not exercised' + (cd && cd.error ? ' (' + cd.error + ')' : '') + '; PolicyCenter sync not checked.', shot(ev, 'main', pg));
       const c = cd.collapse || {}, a = cd.add || {}, rm = cd.remove || {};
       const bad = [a.found === false && 'no addable coverage card found', a.coverage && a.added === false && `adding ${a.label || a.coverage} did not select it`, a.coverage && rm.removed === false && `removing ${a.label || a.coverage} did not deselect it`].filter(Boolean);
-      const done = `collapse/expand ${c.works ? 'works' : 'needs manual check (clicking the required Business Personal Property card did not collapse it)'}; added ${a.label || a.coverage || '-'}${a.popup ? ' (popup filled + saved)' : ''} and removed it`;
-      return R(bad.length ? 'FAIL' : 'PARTIAL', listed + '. ' + (bad.length ? bad.join('; ') : done) + '. PolicyCenter sync not checked (submission does not reach issuance).', shot(ev, 'buildingcov', 'card-added') || shot(ev, 'main', pg));
+      const done = `collapse/expand ${c.works ? 'works (' + (c.card || 'card') + ')' : 'needs manual check (no card collapsed when its header was clicked)'}; added ${a.label || a.coverage || '-'}${a.popup ? ' (popup filled + saved)' : ''} and removed it`;
+      // PolicyCenter: the quoted main submission read back from PC (Businessowners / Locations / Buildings and Classifications)
+      const pc = ev.main && ev.main.pc; const pcHay = pc && !pc.error ? sing(Object.values(pc.screens || {}).join('\n')) : null;
+      const inPc = pcHay ? items.filter(i => pcHay.includes(sing(i))) : [];
+      const pcNote = !pcHay ? 'PolicyCenter sync not checked (' + ((pc && pc.error) || 'main submission not read in PolicyCenter') + ')'
+        : `PolicyCenter (${pc.submission}): ${inPc.length}/${items.length} listed coverages also shown` + (inPc.length < items.length ? ' - not in PC: ' + items.filter(i => !inPc.includes(i)).join('; ').slice(0, 250) + ' (expected if not selected on this quote)' : '');
+      const ok = !bad.length && c.works && pcHay;
+      return R(bad.length ? 'FAIL' : ok ? 'PASS' : 'PARTIAL', listed + '. ' + (bad.length ? bad.join('; ') : done) + '. ' + pcNote + '.', shot(ev, 'buildingcov', 'card-added') || shot(ev, 'main', pg));
     })();
 }
 

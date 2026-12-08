@@ -135,6 +135,12 @@ test('WB Express cases', async ({ page: basePage }) => {
         } catch (e) { ev.main.issue.error = e.message.split('\n')[0]; log('WBX issue error: ' + ev.main.issue.error); }
         await t.snap('main', 'after-issue').catch(() => {});
       }
+      // read-only PolicyCenter view, AFTER submit/issue so opening it in PC cannot affect approval: WB -> PC sync, WB Express flag, field mapping
+      if (ev.main.quoteNumber && process.env.WBX_PC_SYNC !== '0') {
+        ev.main.pc = await require('./helpers/wbx/wbxPcConvert').pcSnapshot(page.context(), ev.main.quoteNumber, policyCenterUrl, t.dir).catch(e => ({ error: e.message }));
+        await page.bringToFront().catch(() => {});
+        log('WBX PC SNAPSHOT: ' + JSON.stringify({ status: ev.main.pc.status, workflow: ev.main.pc.workflow, error: ev.main.pc.error }));
+      }
     })();
   };
   for (let a = 1; a <= 2; a++) {
@@ -232,7 +238,22 @@ test('WB Express cases', async ({ page: basePage }) => {
     }
     e.gridAddQuote.productLines = await page.locator('#chk_businessowners').isVisible().catch(() => false);
     if (e.gridAddQuote.productLines) { await selectBopAndFinish(page, t, ev, 'addquote', { answers: g.answers, log, tag: 'grid-' }); e.gridAddQuote.landing = e.landingPage; e.gridAddQuote.wbx = e.wbx; }
-    log('WBX ADDQUOTE RESULT: ' + JSON.stringify({ multiCreate: e.multiCreate, csAddQuote: e.csAddQuote, gridAddQuote: e.gridAddQuote }));
+    // Client Summary -> Add New Quote with BOP only: must open a WriteBiz Express submission
+    if (cs.url) {
+      await page.goto(cs.url).catch(() => {}); await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000); await t.dismiss();
+      const anq2 = page.locator('#btnAddQuote');
+      e.csBopOnly = { enabled: await anq2.isEnabled().catch(() => false) };
+      if (e.csBopOnly.enabled) {
+        await anq2.click().catch(() => {}); await page.waitForLoadState('domcontentloaded').catch(() => {}); await page.waitForTimeout(4000); await t.dismiss();
+        if (!(await page.locator('#chk_businessowners').isVisible().catch(() => false))) { // producer step first
+          await page.evaluate(() => { const s = [...document.querySelectorAll('select')].find(x => /producer/i.test(x.id + x.name) && !x.value); if (!s) return; const o = [...s.options].find(o => o.value && o.value.trim()); if (o) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); } }).catch(() => {});
+          await page.waitForTimeout(1000); await t.clickBtn('Next'); await t.dismiss();
+        }
+        e.csBopOnly.productLines = await page.locator('#chk_businessowners').isVisible().catch(() => false);
+        if (e.csBopOnly.productLines) { await selectBopAndFinish(page, t, ev, 'addquote', { answers: g.answers, log, tag: 'csbop-' }); e.csBopOnly.landing = e.landingPage; e.csBopOnly.wbx = e.wbx; }
+      }
+    }
+    log('WBX ADDQUOTE RESULT: ' + JSON.stringify({ multiCreate: e.multiCreate, csAddQuote: e.csAddQuote, gridAddQuote: e.gridAddQuote, csBopOnly: e.csBopOnly }));
   });
 
   // other NAICS + BOP and Commercial Auto at once: standard BOP submission, lands on Client/Account Summary
@@ -346,7 +367,27 @@ test('WB Express cases', async ({ page: basePage }) => {
 
   wbxProgress('judging cases and writing the Word document');
   // Judge every case in this group's workbook
-  const results = CASES[groupKey].cases.map(c => ({ tc: c.tc, section: c.section, name: c.name, ...evaluate(c, ev, g) }));
+  let results = CASES[groupKey].cases.map(c => ({ tc: c.tc, section: c.section, name: c.name, ...evaluate(c, ev, g) }));
+  // WBX_MERGE=1 with WBX_SCENARIOS=<subset>: rerun only some scenarios and fold them into the latest FULL run of this
+  // group/env/state - cases this subset could not judge keep the full run's verdict + evidence (copied into this run folder).
+  if (process.env.WBX_MERGE === '1') {
+    const SH = process.env.WBX_SHARE_DIR || 'V:/Amit Int/WB Express/results';
+    const base = (() => { try { return fs.readdirSync(SH).filter(d => d.startsWith(`${groupKey}_${env}_`)).sort().reverse().map(d => { try { return { d, r: JSON.parse(fs.readFileSync(path.join(SH, d, 'results.json'), 'utf8')) }; } catch (e) { return null; } }).find(x => x && x.r.doc && String(x.r.state).toUpperCase() === state && (x.r.scenarios || []).length >= 8); } catch (e) { return null; } })();
+    if (!base) log('WBX MERGE: no full run to merge into - writing this subset run as is');
+    else {
+      // a case takes the NEW verdict only when its evidence comes from a scenario rerun here; everything else (judged on
+      // missing evidence) keeps the full run's verdict
+      const rerun = scenarios.slice();
+      const notJudged = r => !(r.evidence && rerun.some(sc => path.normalize(r.evidence).includes(path.sep + sc + path.sep)));
+      const byTc = new Map((base.r.results || []).map(r => [r.tc, r]));
+      let kept = 0;
+      results = results.map(r => { const b = byTc.get(r.tc); if (b && notJudged(r)) { kept++; return { ...b, evidence: b.evidence ? path.join(dir, b.evidence) : b.evidence }; } return r; });
+      for (const sc of base.r.scenarios || []) if (!scenarios.includes(sc)) { try { fs.cpSync(path.join(SH, base.d, sc), path.join(dir, sc), { recursive: true }); } catch (e) { /* no evidence folder */ } scenarios.push(sc); }
+      for (const s of base.r.submissions || []) submissions.push(s);
+      observations.push(`Merged run: scenarios rerun here were combined with the full run ${base.d}; ${kept} case(s) keep that run's verdict`);
+      log(`WBX MERGE: into ${base.d}; ${results.length - kept} case(s) re-judged, ${kept} kept`);
+    }
+  }
   if (ev.main && ev.main.blocker) observations.unshift('Main scenario blocker: ' + ev.main.blocker);
   for (const k of Object.keys(ev)) if (ev[k] && ev[k].error) observations.push(`[${k}] automation error: ${ev[k].error}`);
   const run = { story: g.story, label: g.label, group: groupKey, env, state, executedAt: new Date().toLocaleString('en-US'), submissions: [...new Set(submissions)], observations: [...new Set(observations)], results };
@@ -354,7 +395,7 @@ test('WB Express cases', async ({ page: basePage }) => {
   const docName = `WBX_${groupKey}_${env}_${Date.now()}.docx`;
   await writeWbxDoc(run, path.join(OUT, docName));
   // evidence paths relative to the run folder so the Runner can serve them from any copy (local or the team share)
-  for (const r of results) if (r.evidence) r.evidence = path.relative(dir, r.evidence).split(path.sep).join('/');
+  for (const r of results) { if (r.evidence) r.evidence = path.relative(dir, r.evidence).split(path.sep).join('/'); }
   fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify({ ...run, time: new Date().toISOString(), doc: docName, folder: path.basename(dir), scenarios, ev: undefined }, null, 1));
   const counts = {}; results.forEach(r => { counts[r.status] = (counts[r.status] || 0) + 1; });
   fs.appendFileSync(path.join(OUT, 'history.jsonl'), JSON.stringify({ time: new Date().toISOString(), group: groupKey, story: g.story, label: g.label, env, state, counts, blocker: ev.main && ev.main.blocker || null, submissions: run.submissions, doc: docName }) + '\n');

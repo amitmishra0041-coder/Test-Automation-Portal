@@ -123,12 +123,32 @@ async function contacts(page, t, ev, key, { log = console.log } = {}) {
   const pfAfter = (await page.locator('body').innerText().catch(() => '')).match(/Premium Financ[^\n]*/gi) || [];
   const pf = out.premiumFinance = { toggle: await tog.isVisible().catch(() => false), dialog: await page.locator('#txtCLPFName').isVisible().catch(() => false), steps: [] };
   if (pf.dialog) {
-    const pfName = 'WBX PF ' + Date.now().toString().slice(-5);
+    let pfName = 'WBX PF ' + Date.now().toString().slice(-5);
     await page.locator('#rdoCLPFAddTypeNew').check({ force: true }).catch(() => {});
     pf.fieldsFilled = await fillFields(page, { txtCLPFName: '$name', txtCLPFStreet: '845 Main St', txtCLPFCity: 'Mechanicsburg', ddlCLPFState: 'PA', txtCLPFZipCode: '17055' }, pfName);
     const s = await save(page, page.locator('#ajp_CLPremiumFinance'), t, key, 'premium-finance');
     pf.added = (await page.locator('body').innerText().catch(() => '')).toUpperCase().includes(pfName.toUpperCase()); pf.steps.push('add ' + (pf.added ? 'ok' : 'failed' + (s.msg ? ' (' + s.msg + ')' : '')));
     await t.snap(key, 'premium-finance-added');
+    // edit: the Premium Finance contact's pencil / Edit next to its name -> change the name -> save -> new name shown
+    if (pf.added) {
+      const holder = page.locator('tr, .row, .card, div').filter({ hasText: new RegExp(pfName, 'i') }).filter({ has: page.locator('[title*="Edit" i], .fa-pencil, .fa-edit, .fa-pencil-square-o, a:has-text("Edit"), button:has-text("Edit")') }).last();
+      const edit = holder.locator('[title*="Edit" i], .fa-pencil, .fa-edit, .fa-pencil-square-o, a:has-text("Edit"), button:has-text("Edit")').first();
+      if (await edit.isVisible().catch(() => false)) {
+        await edit.click().catch(() => {}); await page.waitForTimeout(2000);
+        const nm = page.locator('#txtCLPFName');
+        if (await nm.isVisible().catch(() => false)) {
+          const pfName2 = pfName + ' Ed'; await nm.fill(pfName2); await nm.press('Tab');
+          // click the Premium Finance Contact dialog's own Save (the add path's container locator does not reach it on edit)
+          const pfDlg = page.locator('.modal.show, [role=dialog]').filter({ visible: true }).filter({ hasText: /Premium Finance Contact/i }).last();
+          await pfDlg.getByRole('button', { name: /Save/i }).first().click().catch(() => {}); await page.waitForTimeout(3000);
+          for (const sel of ['#ValidateAddress_SuggestedAddress_dialog_btn_1', 'button:has-text("Use Suggested")', 'button:has-text("Accept As-Is")']) { const v = page.locator(sel).filter({ visible: true }).first(); if (await v.isVisible().catch(() => false)) { await v.click().catch(() => {}); await page.waitForTimeout(2500); break; } }
+          if (await pfDlg.isVisible().catch(() => false)) { await pfDlg.getByRole('button', { name: /Cancel/i }).first().click().catch(() => {}); await page.waitForTimeout(1500); }
+          pf.edited = (await page.locator('body').innerText().catch(() => '')).toUpperCase().includes(pfName2.toUpperCase());
+          pf.steps.push('edit ' + (pf.edited ? 'ok' : 'failed')); if (pf.edited) pfName = pfName2;
+        } else pf.steps.push('edit dialog did not open');
+        await t.snap(key, 'premium-finance-edited');
+      } else pf.steps.push('edit action not found');
+    }
     // remove: turn Premium Finance back off - the contact should go
     if (pf.added) {
       await tog.click({ force: true }).catch(() => {}); await page.waitForTimeout(2500);

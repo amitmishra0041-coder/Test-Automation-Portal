@@ -39,8 +39,8 @@ const EXTRA = [
       const per = ['ANI', 'DBA'].map(k => { const r = c[k] || {}; return k + ': ' + (r.error ? 'not run (' + r.error + ')' : r.steps.join(', ')); });
       const bad = ['ANI', 'DBA'].filter(k => { const r = c[k] || {}; return r.error || r.added === false || r.edited === false || r.removed === false; });
       const pf = c.premiumFinance || {}; per.push('Premium Finance: ' + (pf.dialog ? pf.steps.join(', ') : 'contact dialog did not open when Premium Finance was turned on'));
-      if (pf.dialog && (pf.added === false || pf.removed === false)) bad.push('Premium Finance');
-      const notes = [pf.added && 'Premium Finance contact edit not run (only add + remove via the toggle)','Add Existing ' + (c.addExisting && (c.addExisting.ANI || c.addExisting.DBA) ? 'enabled' : 'disabled (new account has no existing contacts) - not run'), 'PolicyCenter sync not checked'];
+      if (pf.dialog && (pf.added === false || pf.edited === false || pf.removed === false)) bad.push('Premium Finance');
+      const notes = [pf.added && pf.edited == null && 'Premium Finance contact edit not run','Add Existing ' + (c.addExisting && (c.addExisting.ANI || c.addExisting.DBA) ? 'enabled' : 'disabled (new account has no existing contacts) - not run'), 'PolicyCenter sync not checked'];
       return R(bad.length ? 'FAIL' : 'PARTIAL', per.join('; ') + '. ' + notes.filter(Boolean).join('; ') + '.', shot(ev, 'contacts', 'ani-added') || shot(ev, 'contacts', 'contacts-before')); } },
 
   // Multi-submission (BOP + Commercial Auto) for the group NAICS: account creation and Client Summary "Add New Quote"

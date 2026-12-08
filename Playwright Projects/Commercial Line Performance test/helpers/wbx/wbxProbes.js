@@ -236,6 +236,10 @@ async function addressVerify(page, t, ev, key) {
 // TC48-52: Mortgagee section (needs building coverage)
 async function mortgagee(page, t, ev, key) {
   return safe(ev, key, 'mortgagee', async () => {
+    // QA: a WriteBiz 'An error has occurred' Attention box can sit over Risk Details and swallow every click - close it first
+    const errBox = page.locator('.modal.show').filter({ visible: true }).filter({ hasText: /An error has occurred|unexpected error/i }).first();
+    if (await errBox.isVisible().catch(() => false)) { (ev[key].writeBizErrors = ev[key].writeBizErrors || []).push('Risk Details: ' + (await errBox.innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)); await errBox.getByRole('button', { name: /Close|OK/i }).first().click().catch(() => {}); await page.waitForTimeout(1500); }
+    await t.dismiss();
     // the Mortgagee section appears once Building coverage is added (same icon the standard BOP flow uses)
     const addBldg = page.locator('[title="Add Coverage"][coverageid="BP7StructureBuilding"]');
     let buildingAdded = false;
@@ -310,8 +314,21 @@ async function mortgagee(page, t, ev, key) {
     if (await ex.isVisible().catch(() => false)) {
       await ex.click().catch(() => {}); await page.waitForTimeout(2500);
       const xm = norm(await page.locator('.modal.show').last().innerText().catch(() => ''));
-      r.addExistingPopup = { shown: !!xm, hasLocation: /\bLocation\b/.test(xm), hasBuilding: /\bBuilding\b/.test(xm), text: xm.slice(0, 300) };
+      const err = /unexpected error|An error has occurred/i.test(xm);
+      r.addExistingPopup = { shown: !!xm && !err, error: err ? xm.slice(0, 200) : null, hasLocation: /\bLocation\b/.test(xm), hasBuilding: /\bBuilding\b/.test(xm), text: xm.slice(0, 300) };
       await t.snap(key, 'mortgagee-add-existing');
+      // a real picker: select the first existing contact (radio / checkbox / row) and confirm, then look for it in the grid
+      if (!err && xm) {
+        const m = page.locator('.modal.show').last();
+        const pickName = (await m.locator('tbody tr').first().innerText().catch(() => '')).split(/\t|\n/)[0].trim();
+        const pick = m.locator('input[type=radio], input[type=checkbox]').first();
+        if (await pick.isVisible().catch(() => false)) await pick.check({ force: true }).catch(() => {}); else await m.locator('tbody tr').first().click().catch(() => {});
+        const ok = m.getByRole('button', { name: /^(Add|Select|Save|OK)$/i }).first();
+        if (await ok.isVisible().catch(() => false)) { await ok.click().catch(() => {}); await page.waitForTimeout(3000); }
+        r.addExistingPicked = pickName || null;
+        r.addExistingAdded = !!pickName && await page.locator('#tblMortgageeOptions tbody tr').filter({ hasText: pickName }).first().isVisible().catch(() => false);
+        await t.snap(key, 'mortgagee-add-existing-picked');
+      }
       await page.locator('.modal.show').last().getByRole('button', { name: /Cancel|Close/ }).first().click().catch(() => {});
       await page.waitForTimeout(1500);
     }
@@ -336,6 +353,22 @@ async function coverageCards(page, t, ev, key) {
     await target.click().catch(() => {}); await page.waitForTimeout(1200);
     const v2 = await bodyVisible();
     r.collapse = { card: name.slice(0, 60), before: v0, afterClick: v1, afterSecond: v2, works: v0 !== null && v0 !== v1 && v2 === v0 };
+    // the required BPP card never collapses - try the other cards' own collapse toggles (Bootstrap data-toggle / chevron headers)
+    if (!r.collapse.works) {
+      const toggles = page.locator('[data-toggle="collapse"], [data-bs-toggle="collapse"], .card-header:has(.fa-chevron-down), .card-header:has(.fa-chevron-up), .card-header:has(.fa-angle-down)').filter({ visible: true });
+      const n = Math.min(await toggles.count().catch(() => 0), 6);
+      for (let i = 0; i < n && !r.collapse.works; i++) {
+        const tg = toggles.nth(i);
+        const sel = await tg.evaluate(e => { const s = e.getAttribute('data-target') || e.getAttribute('data-bs-target') || e.getAttribute('href') || ''; if (/^#[\w-]+$/.test(s)) return s; const card = e.closest('.card'); const b = card && card.querySelector('.collapse, .card-body'); if (b) { if (!b.id) b.id = 'wbxCardBody' + Math.random().toString(36).slice(2, 8); return '#' + b.id; } return null; }).catch(() => null);
+        if (!sel) continue;
+        const vis = () => page.locator(sel).first().isVisible().catch(() => null);
+        const label = (await tg.innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 60);
+        const a0 = await vis(); await tg.click().catch(() => {}); await page.waitForTimeout(1200);
+        const a1 = await vis(); if (a0 !== a1) await t.snap(key, 'card-collapse-click');
+        await tg.click().catch(() => {}); await page.waitForTimeout(1200); const a2 = await vis();
+        if (a0 !== null && a0 !== a1 && a2 === a0) r.collapse = { card: label, before: a0, afterClick: a1, afterSecond: a2, works: true };
+      }
+    }
     // add: first "+" Add Coverage icon that is not Building (Building opens the Edit Building popup)
     const add = page.locator('[title="Add Coverage"]:not([coverageid="BP7StructureBuilding"])').filter({ visible: true }).first();
     if (await add.isVisible().catch(() => false)) {
